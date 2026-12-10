@@ -22,6 +22,7 @@ from .llm import FreeLLMClient
 from .security import Guard, EMERGENCY_FILE
 from . import payments as pay
 from .catalog import public_list
+from . import modes
 from . import orders as orders_mod
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -110,6 +111,9 @@ class Handler(SimpleHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/"
         if path == "/api/state":
             return self._json(self._state())
+        if path == "/api/mode":
+            cfg = load_config()
+            return self._json(modes.describe(cfg))
         if path == "/api/llm/diagnose":
             client = FreeLLMClient(load_config(), db=self.db, guard=Guard(load_config(), self.db))
             return self._json(client.diagnose())
@@ -250,6 +254,33 @@ class Handler(SimpleHTTPRequestHandler):
             out = orders_mod.handle_payment_confirmed(self.db, order["public_id"],
                                                       f"manual-{kind}-{int(time.time())}", kind)
             return self._json(out)
+
+        # --- Modo operativo: supervised|autonomous|paused ---
+        if path == "/api/mode":
+            target = str(data.get("mode", "")).lower()
+            if target not in modes.MODES:
+                return self._error(f"modo inválido: {target} (supervised|autonomous|paused)", 400)
+            save_local_config({"operation_mode": target})
+            self.db.activity("GUARDIAN", f"Modo operativo → {target} (desde el panel)", "warn")
+            return self._json({"ok": True, "mode": target})
+
+        # --- Postular (Freelancer) a una oportunidad concreta ---
+        m = re.match(r"^/api/bid/(\d+)$", path)
+        if m:
+            opportunity_id = int(m.group(1))
+            from . import bidding
+            cfg = load_config()
+            prop = self.db.query_one(
+                "SELECT * FROM proposals WHERE opportunity_id=? ORDER BY id DESC LIMIT 1",
+                (opportunity_id,))
+            if not prop:
+                return self._error("no hay propuesta para esa oportunidad (SALES primero)", 400)
+            opp = self.db.query_one("SELECT * FROM opportunities WHERE id=?", (opportunity_id,))
+            amount = float(data.get("amount_usd", opp.get("budget_usd") or 0) or 0)
+            out = bidding.place_bid(cfg, self.db, opportunity_id, prop["text"], amount,
+                                    period_days=int(cfg.get("bidding", {}).get("period_days", 7)),
+                                    milestone_percentage=int(cfg.get("bidding", {}).get("milestone_percentage", 50)))
+            return self._json(out, status=200 if out.get("ok") else 400)
 
         # --- Buscar negocios con necesidad digital (HUNTER / OSM) ---
         if path == "/api/hunter/run":
@@ -511,6 +542,13 @@ class Handler(SimpleHTTPRequestHandler):
             "outreach_sent": outreach["sent"] if outreach else 0,
             "suppressions": suppressions["c"] if suppressions else 0,
             "reconciliation": reconciliation,
+            "operation_mode": modes.describe(cfg),
+            "cloud_orders": {"enabled": bool((cfg.get("cloud_orders") or {}).get("enabled")),
+                             "configured": bool((cfg.get("cloud_orders") or {}).get("supabase_url"))
+                             and bool((cfg.get("cloud_orders") or {}).get("secret_key"))},
+            "bids": self.db.query(
+                "SELECT id, opportunity_id, external_id, status, created_at FROM proposals "
+                "WHERE external_id IS NOT NULL ORDER BY id DESC LIMIT 10"),
             "services_catalog": public_list(),
             "clients": clients,
             "contracts": contracts,

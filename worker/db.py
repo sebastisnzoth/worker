@@ -260,7 +260,15 @@ class Database:
         # Migraciones idempotentes
         self._add_column_if_missing("ledger", "sandbox", "INTEGER NOT NULL DEFAULT 0")
         self._add_column_if_missing("opportunities", "type", "TEXT")      # freelance_project|employment|direct_lead
+        self._add_column_if_missing("opportunities", "filtered_reason", "TEXT")
         self._add_column_if_missing("contracts", "order_id", "INTEGER")
+        self._add_column_if_missing("proposals", "external_id", "TEXT")   # id en la plataforma (bid/proposal real)
+        self._add_column_if_missing("proposals", "bid_meta", "TEXT")      # JSON con detalles del envío
+        self._add_column_if_missing("orders", "deposit_ref", "TEXT")      # session_id / mp payment id (anticipo)
+        self._add_column_if_missing("orders", "balance_ref", "TEXT")      # idem para el saldo
+        self._add_column_if_missing("orders", "source", "TEXT DEFAULT 'portal'")  # portal|portal_cloud|direct|platform
+        self._add_column_if_missing("orders", "cloud_id", "TEXT")         # id en Supabase (si llegó por el portal HTTPS)
+        self._add_column_if_missing("negotiations", "intent", "TEXT")     # accept|counter|question|unsubscribe|unknown
         conn.commit()
 
     def _add_column_if_missing(self, table, column, ddl):

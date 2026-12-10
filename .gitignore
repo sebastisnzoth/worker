@@ -22,3 +22,6 @@ config.local.json
 .DS_Store
 # Artefactos de build
 dist/
+
+# Workspaces de clientes (datos de ejecucion)
+data/workspaces/

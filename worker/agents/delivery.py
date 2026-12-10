@@ -40,6 +40,29 @@ class DeliveryAgent(Agent):
         evidence_url = None
         if method == "private_link" and path:
             evidence_url = f"/deliver/{token}"
+        if method == "email" and path:
+            # Envío real con adjunto si el correo está configurado y aprobado
+            from .. import modes
+            from ..emailer import send_email
+            if not modes.allows(self.config, "send_email"):
+                return {"ok": False,
+                        "detail": "modo supervisado: la entrega por email requiere aprobación (o modo autónomo con email configurado)"}
+            if order_id:
+                order = self.db.query_one("SELECT * FROM orders WHERE id=?", (int(order_id),))
+            else:
+                order = None
+            to = (order or {}).get("client_email") or task.get("to")
+            if not to:
+                return {"ok": False, "detail": "sin destinatario (pedido sin email y sin 'to')"}
+            body = (task.get("body") or
+                    f"Hola, te comparto la entrega de tu pedido {(order or {}).get('public_id', '')}. "
+                    f"Quedamos en contacto por cualquier ajuste.")
+            out = send_email(self.config, self.db, to,
+                             task.get("subject", "Tu entrega está lista"),
+                             body, lang=(order or {}).get("lang", "es"),
+                             campaign="delivery", allow_real_send=True)
+            if not out.get("ok"):
+                return {"ok": False, "detail": f"email no enviado: {out.get('detail')}"}
         self.db.execute(
             "INSERT INTO deliveries(contract_id, order_id, method, token, path, note) VALUES (?,?,?,?,?,?)",
             (contract_id, order_id, method, token, path, note[:500]))

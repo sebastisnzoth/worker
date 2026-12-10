@@ -17,7 +17,7 @@ from .queue import JobQueue
 from .llm import FreeLLMClient
 from .security import Guard, EmergencyStop, BudgetExceeded
 from .agents import REGISTRY
-from . import search
+from . import search, modes
 
 
 class Engine:
@@ -39,7 +39,17 @@ class Engine:
         started = time.time()
         self.guard.check_emergency()
         self.llm.begin_cycle()
-        result = {"started_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "steps": []}
+        result = {"started_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "steps": [],
+                  "mode": modes.get_mode(self.config)}
+        # Pausa comercial: solo auditoría/diagnóstico, cero acciones comerciales
+        if modes.is_paused(self.config):
+            result["steps"].append({"agent": "GUARDIAN", "output": self.agents["GUARDIAN"].run()})
+            result["finance"] = self.agents["FINANCE"].run()
+            result["paused"] = True
+            result["duration_seconds"] = round(time.time() - started, 2)
+            self._write_heartbeat()
+            self.db.activity("ENGINE", "Modo PAUSADO: ciclo solo diagnóstico, sin acciones comerciales", "warn")
+            return result
 
         # 1) GUARDIAN: auditoría previa
         result["steps"].append({"agent": "GUARDIAN", "output": self.agents["GUARDIAN"].run()})
@@ -57,12 +67,38 @@ class Engine:
             if counts["new_opps"] == 0 and counts["scored_opps"] == 0:
                 break
 
+        # Sidebar: sondeo de pagos (Stripe/MP) — pagos realmente cobrados
+        try:
+            from .payment_poller import poll_once
+            result["payment_poll"] = poll_once(self.config, self.db)
+        except Exception as e:
+            result["payment_poll"] = {"error": str(e)[:200]}
+            self.db.activity("FINANCE", f"Sondeo de pagos falló: {e}", "error")
+
+        # Sidebar: pedidos del portal HTTPS (Supabase) — importación local
+        try:
+            from .cloud_orders import import_pending, is_configured
+            if is_configured(self.config):
+                result["cloud_orders"] = import_pending(self.config, self.db)
+        except Exception as e:
+            result["cloud_orders"] = {"error": str(e)[:200]}
+            self.db.activity("PORTAL", f"Sondeo del portal falló: {e}", "error")
+
         # Sidebar: verificar disponibilidad de oportunidades ya halladas
         self._verify_sample(limit=3)
 
         # 4) FINANCE: snapshot de ingresos al final del ciclo
         result["finance"] = self.agents["FINANCE"].run()
         result["duration_seconds"] = round(time.time() - started, 2)
+        self._write_heartbeat()
+        self.memory.remember("engine", "last_cycle", {
+            "at": result["started_at"],
+            "duration_seconds": result["duration_seconds"],
+            "finance_progress_pct": result["finance"].get("progress_pct"),
+        })
+        return result
+
+    def _write_heartbeat(self):
         try:
             hb = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                               "data", ".heartbeat")
@@ -70,12 +106,6 @@ class Engine:
                 f.write(time.strftime("%Y-%m-%dT%H:%M:%S"))
         except Exception:
             pass
-        self.memory.remember("engine", "last_cycle", {
-            "at": result["started_at"],
-            "duration_seconds": result["duration_seconds"],
-            "finance_progress_pct": result["finance"].get("progress_pct"),
-        })
-        return result
 
     def run_forever(self, max_cycles=None):
         sleep_s = int(self.config.get("cycle_sleep_seconds", 300))

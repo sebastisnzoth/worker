@@ -7,6 +7,7 @@ No inventa presupuestos: si falta dato, el score lo refleja con cautela.
 from datetime import datetime
 from .base import Agent
 from ..rates import get_rates
+from ..selection import filter_opportunities
 
 
 class AnalystAgent(Agent):
@@ -49,6 +50,10 @@ class AnalystAgent(Agent):
         self.guard.check_emergency()
         skills = self.config.get("skills", [])
         rates = get_rates()
+        # Selección inteligente: descartar empleo convencional y no-digitales
+        sel = filter_opportunities(self.db, self.config)
+        if sel["filtered"]:
+            self.log(f"Descartadas {sel['filtered']} (empleo/no digital/budget) — {sel['accepted']} aptas", "info")
         rows = self.db.query("SELECT * FROM opportunities WHERE status='new' LIMIT 100")
         scored = 0
         for opp in rows:

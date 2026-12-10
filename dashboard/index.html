@@ -72,7 +72,7 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
     <div class="logo">WRK</div>
     <div>
       <h1>WORKER — Sistema Autónomo de Ingresos</h1>
-      <div class="sub">Meta: <b style="color:#fff">USD 2.000 / mes</b> · 11 agentes · búsqueda real · cobros verificados · presupuesto <b>USD 0</b></div>
+      <div class="sub">Meta: <b style="color:#fff">USD 2.000 / mes</b> · 14 agentes · búsqueda real · cobros verificados · presupuesto <b>USD 0</b></div>
     </div>
   </div>
   <div class="row">
@@ -83,6 +83,16 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
 </header>
 
 <div class="emergency-bar" id="emergencyBar">🚨 PARADA DE EMERGENCIA ACTIVA — todas las acciones autónomas están detenidas. <button class="btn btn-sm btn-warn" id="releaseBtn" style="margin-left:10px">Liberar</button></div>
+
+<!-- Modo operativo -->
+<div class="card" style="margin-top:14px">
+  <div class="section-head"><div><h2>Modo comercial</h2><div class="small">Supervisado = aprobás todo · Autónomo = ejecuta dentro de políticas (USD 0, piso de precio, sin contratos sobre el límite) · Pausado = solo diagnóstico</div></div><span class="pill" id="modePill">…</span></div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn" id="modeSupervised">Supervisado</button>
+    <button class="btn btn-warn" id="modeAutonomous">Autónomo bajo políticas</button>
+    <button class="btn btn-danger" id="modePaused">Pausado</button>
+  </div>
+</div>
 
 <!-- KPIs -->
 <div class="grid">
@@ -115,7 +125,7 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
 
   <!-- Agentes -->
   <div class="card s8">
-    <div class="section-head"><div><h2>Los 11 agentes</h2><div class="small">Estado real según su última actividad registrada</div></div></div>
+    <div class="section-head"><div><h2>Los 14 agentes</h2><div class="small">Estado real según su última actividad registrada</div></div></div>
     <div class="agents" id="agentsGrid"></div>
   </div>
 
@@ -199,7 +209,7 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
 </div>
 
 <div class="small" style="margin-top:22px;line-height:1.7;border-top:1px solid var(--line);padding-top:12px">
-  <b>WORKER v1.1.0</b> — Ningún agente puede retirar ni transferir fondos. Ninguna propuesta se envía sin tu aprobación.
+  <b>WORKER v1.2.0</b> — Ningún agente puede retirar ni transferir fondos. Ninguna propuesta se envía sin tu aprobación.
   Ningún ingreso se cuenta como cobrado hasta estar verificado. Presupuesto inicial: <b>USD 0</b>.
   Las cotizaciones y los trabajos encontrados dependen de fuentes externas y de tu conexión a Internet.
   Limitaciones actuales documentadas en <code>docs/LIMITACIONES.md</code>.
@@ -224,6 +234,7 @@ function agentDot(status){ return status==='ok'?'ok':status==='warn'?'warn':stat
 async function load(){
   let s;
   try{ s = await api('/api/state'); }catch(e){ toast('No se pudo cargar el estado'); return; }
+  renderMode(s);
 
   // Emergencia
   $('emergencyBar').style.display = s.emergency_stop ? 'block' : 'none';
@@ -397,6 +408,29 @@ $('stopBtn').onclick = async () => { if(confirm('¿Activar PARADA DE EMERGENCIA?
 $('releaseBtn').onclick = async () => { await api('/api/emergency/release','POST'); toast('Emergencia liberada'); load(); };
 
 load();
+// ---- Modo operativo
+async function setMode(m){
+  try{
+    const r = await fetch('/api/mode', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})});
+    const d = await r.json();
+    if(!r.ok) throw new Error(d.error||'error');
+    toast('Modo → ' + d.mode);
+    load();
+  }catch(e){ toast('Error cambiando modo: ' + e.message); }
+}
+$('modeSupervised').addEventListener('click', () => setMode('supervised'));
+$('modeAutonomous').addEventListener('click', () => {
+  if(!confirm('Modo AUTÓNOMO: WORKER ejecutará acciones comerciales permitidas (postular sin costo, emails dentro del cupo, producción y entrega de pedidos contratados). Los contratos sobre el límite, gastos y precios bajo el piso siguen requiriendo tu aprobación. ¿Continuar?')) return;
+  setMode('autonomous');
+});
+$('modePaused').addEventListener('click', () => setMode('paused'));
+function renderMode(s){
+  const om = s.operation_mode || {};
+  const pill = $('modePill');
+  pill.textContent = 'modo: ' + (om.mode || 'supervised');
+  pill.style.borderColor = om.mode === 'autonomous' ? '#f59e0b' : (om.mode === 'paused' ? '#ef4444' : '#22c55e');
+}
+
 setInterval(load, 15000);
 </script>
 </body>

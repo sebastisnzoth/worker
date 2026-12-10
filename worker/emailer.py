@@ -112,15 +112,62 @@ def check_replies(config, db, limit=20):
                 lower = text.lower()
                 from_match = re.search(r"^From:.*?<([^>]+)>", text, re.IGNORECASE | re.MULTILINE)
                 from_addr = (from_match.group(1) if from_match else "").lower() or None
-                if any(w in lower for w in ("unsubscribe", "baja", "sair", "descadastrar")):
+                from . import intent as intent_mod
+                body_text = text[:2000]
+                kind = intent_mod.classify(body_text)
+                if kind == "unsubscribe":
                     if from_addr:
                         suppress(db, from_addr, "baja por respuesta de correo")
+                    db.execute(
+                        "INSERT INTO outreach_log(channel, to_ref, subject, status, detail) VALUES ('email',?,?,'unsubscribe',?)",
+                        (from_addr, "(respuesta)", "baja procesada por respuesta"))
                     found += 1
                     continue
                 db.execute(
                     "INSERT INTO outreach_log(channel, to_ref, subject, status, detail) VALUES ('email',?,?,'replied',?)",
-                    (from_addr, "(respuesta)", "respuesta capturada de tu bandeja"))
+                    (from_addr, f"(respuesta: {kind})", "respuesta capturada de tu bandeja"))
+                _register_intent(config, db, from_addr, body_text, kind)
                 found += 1
         return {"ok": True, "replies": found}
     except Exception as e:
         return {"ok": False, "detail": str(e)[:300], "replies": 0}
+
+
+def _register_intent(config, db, from_addr, body_text, kind):
+    """Registra la intención; si es aceptación comercial, crea el pedido.
+
+    Aceptación detectada → negotiations(intent='accept') + pedido pending_payment
+    en el catálogo (monto real del catálogo, nunca del email del cliente).
+    Nada se envía al cliente sin email.enabled + auto_send (o aprobación).
+    """
+    from .negotiator import _policy_for
+    from . import modes, orders as orders_mod
+    auto = modes.allows(config, "create_order") or (config.get("negotiation") or {}).get("auto_reply")
+    item = _policy_for(body_text)
+    try:
+        if kind == "accept":
+            if item is not None:
+                order = orders_mod.create_order(
+                    db, item["key"], from_addr or "cliente por email", from_addr or "",
+                    lang="es", notes=f"Aceptación detectada en respuesta de correo: {body_text[:600]}")
+                db.execute("UPDATE orders SET source='direct' WHERE id=?", (order["id"],))
+                db.execute(
+                    "INSERT INTO negotiations(order_id, lang, incoming, draft, decision, status, intent) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (order["id"], "es", body_text[:2000],
+                     "Aceptación detectada automáticamente; pedido creado pending_payment.",
+                     "accept_detected", "auto_order_created" if auto else "pending_approval", "accept"))
+                db.activity("MAILER", f"ACEPTACIÓN de {from_addr} → pedido {order['public_id']} ({item['key']})",
+                            "success")
+            else:
+                db.execute(
+                    "INSERT INTO negotiations(lang, incoming, draft, decision, status, intent) VALUES (?,?,?,?,?,?)",
+                    ("es", body_text[:2000], "Aceptación detectada pero no mapea a un servicio del catálogo; revisarla.",
+                     "accept_detected", "pending_approval", "accept"))
+                db.activity("MAILER", f"Aceptación de {from_addr} sin servicio identificable — requiere tu revisión", "warn")
+        else:
+            db.execute(
+                "INSERT INTO negotiations(lang, incoming, draft, decision, status, intent) VALUES (?,?,?,?,?,?)",
+                ("es", body_text[:2000], None, kind, "pending_approval", kind))
+    except Exception as e:
+        db.activity("MAILER", f"Error registrando intención ({kind}) de {from_addr}: {e}", "error")

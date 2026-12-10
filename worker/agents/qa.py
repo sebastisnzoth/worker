@@ -26,6 +26,21 @@ class QAAgent(Agent):
         if not path or not os.path.exists(path):
             self.log("QA sin archivo para revisar (pasá 'path' en la tarea)", "warn")
             return {"passed": False, "reason": "missing_file"}
+        # Si el artefacto viene de un workspace BUILDER, respetar su qa_report.json
+        import os as _os, json as _json
+        rep = _os.path.join(_os.path.dirname(_os.path.dirname(path)), "qa_report.json")
+        if _os.path.isfile(rep):
+            try:
+                report = _json.load(open(rep, encoding="utf-8"))
+                passed = bool(report.get("passed"))
+                for c in report.get("checks", []):
+                    self.log(f"QA {'OK' if c.get('ok') else 'FALLA'}: {c.get('check')}",
+                             "info" if c.get("ok") else "warn")
+                self.log(f"QA {'APROBADO' if passed else 'REQUIERE REVISIÓN'} (workspace): {_os.path.basename(path)}",
+                         "success" if passed else "warn")
+                return {"passed": passed, "path": path, "source": "workspace"}
+            except Exception:
+                pass  # caer a revisión estándar
         passed, results = deliverables.qa_review(path)
         for name, ok in results:
             self.log(f"QA {'OK' if ok else 'FALLA'}: {name}", "info" if ok else "warn")

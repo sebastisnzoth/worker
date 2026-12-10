@@ -19,7 +19,7 @@ def cmd_status(_args):
     db = Database()
     cfg = load_config()
     fin = FinanceAgent(db, Memory(db), FreeLLMClient(cfg, db=db), Guard(cfg, db), cfg).summary()
-    print(f"WORKER v1.1.0 — Meta USD {fin['goal_usd']}/mes")
+    print(f"WORKER v1.2.0 — Meta USD {fin['goal_usd']}/mes")
     print(f"Ingresos: USD {fin['income_usd']} (verificados: USD {fin['verified_income_usd']}) "
           f"→ BRL {fin['income_brl']} / ARS {fin['income_ars']}")
     print(f"Progreso: {fin['progress_pct']}% — faltan USD {fin['remaining_usd']}")
@@ -98,6 +98,63 @@ def cmd_emergency(args):
     return 0
 
 
+def cmd_reconcile(_args):
+    from .payment_poller import poll_once
+    from . import orders as orders_mod
+    cfg = load_config()
+    db = Database()
+    out = poll_once(cfg, db)
+    print(json.dumps({"poll": out, "reconciliation": orders_mod.reconciliation(db)},
+                     ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
+def cmd_cloud_orders(_args):
+    from .cloud_orders import import_pending, is_configured
+    cfg = load_config()
+    db = Database()
+    if not is_configured(cfg):
+        print("Portal HTTPS no configurado. Habilitá cloud_orders en config.local.json "
+              "(supabase_url + secret_key). Ver docs/PORTAL.md.")
+        return 1
+    print(json.dumps(import_pending(cfg, db), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_mode(args):
+    from .config import save_local_config
+    from . import modes
+    if not args.target:
+        cfg = load_config()
+        print(json.dumps(modes.describe(cfg), ensure_ascii=False, indent=2))
+        return 0
+    target = args.target.lower()
+    if target not in modes.MODES:
+        print(f"modo inválido: {target} (válidos: {', '.join(modes.MODES)})")
+        return 2
+    save_local_config({"operation_mode": target})
+    print(f"Modo operativo → {target} (guardado en config.local.json)")
+    return 0
+
+
+def cmd_bid(args):
+    from . import bidding
+    cfg = load_config()
+    db = Database()
+    prop = db.query_one("SELECT * FROM proposals WHERE opportunity_id=? ORDER BY id DESC LIMIT 1",
+                        (args.opportunity_id,))
+    if not prop:
+        print("No hay propuesta para esa oportunidad. Generá una con el flujo normal primero.")
+        return 1
+    opp = db.query_one("SELECT * FROM opportunities WHERE id=?", (args.opportunity_id,))
+    amount = args.amount if args.amount is not None else float((opp or {}).get("budget_usd") or 0)
+    out = bidding.place_bid(cfg, db, args.opportunity_id, prop["text"], amount,
+                            period_days=cfg.get("bidding", {}).get("period_days", 7),
+                            milestone_percentage=cfg.get("bidding", {}).get("milestone_percentage", 50))
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0 if out.get("ok") else 1
+
+
 def cmd_serve(args):
     from .server import main as serve_main
     serve_main(port=args.port)
@@ -115,10 +172,19 @@ def main(argv=None):
     p.set_defaults(func=cmd_daemon)
     sub.add_parser("search", help="Solo búsqueda de oportunidades reales").set_defaults(func=cmd_search)
     sub.add_parser("diagnose", help="Diagnóstico de IA, cotizaciones y guardas").set_defaults(func=cmd_diagnose)
-    sub.add_parser("agents", help="Lista los 11 agentes").set_defaults(func=cmd_agents)
+    sub.add_parser("agents", help="Lista los 14 agentes").set_defaults(func=cmd_agents)
     p = sub.add_parser("emergency", help="stop|release")
     p.add_argument("action", choices=["stop", "release"])
     p.set_defaults(func=cmd_emergency)
+    sub.add_parser("reconcile", help="Sondeo local de Stripe/MP: confirma pagos reales/sandbox").set_defaults(func=cmd_reconcile)
+    sub.add_parser("cloud-orders", help="Importa pedidos pendientes del portal HTTPS (Supabase)").set_defaults(func=cmd_cloud_orders)
+    p = sub.add_parser("mode", help="Ver o cambiar modo operativo: supervised|autonomous|paused")
+    p.add_argument("target", nargs="?", default=None)
+    p.set_defaults(func=cmd_mode)
+    p = sub.add_parser("bid", help="Postula (Freelancer) una propuesta existente; dry-run salvo bidding.live=true")
+    p.add_argument("opportunity_id", type=int)
+    p.add_argument("--amount", type=float, default=None)
+    p.set_defaults(func=cmd_bid)
     p = sub.add_parser("serve", help="Panel de control")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=cmd_serve)

@@ -84,6 +84,7 @@ def create_balance_request(config, db, order):
         session = _p.stripe_create_checkout_session(
             config, amount, desc, client_reference_id=order["public_id"],
             success_url=f"https://worker.local/pago-ok/{order['public_id']}", kind="balance")
+        db.execute("UPDATE orders SET balance_ref=? WHERE id=?", (session.get("id"), order["id"]))
         return {"provider": "stripe", "reference": session.get("id"), "url": session.get("url")}
     if _p.provider_enabled(config, "mercadopago"):
         rates = get_rates()
@@ -91,6 +92,7 @@ def create_balance_request(config, db, order):
         pix = _p.mercadopago_create_pix(config, amount_brl, desc,
                                         payer_email=order.get("client_email") or None,
                                         external_reference=f"{order['public_id']}:balance")
+        db.execute("UPDATE orders SET balance_ref=? WHERE id=?", (str(pix.get("id")), order["id"]))
         return {"provider": "mercadopago", "reference": str(pix.get("id"))}
     return {"provider": None,
             "instructions": "Ningún proveedor habilitado; el saldo queda a cobrar fuera del sistema."}
@@ -108,6 +110,7 @@ def create_deposit_request(config, db, order):
         session = payments.stripe_create_checkout_session(
             config, amount, desc, client_reference_id=order["public_id"],
             success_url=f"https://worker.local/pago-ok/{order['public_id']}", kind="deposit")
+        db.execute("UPDATE orders SET deposit_ref=? WHERE id=?", (session.get("id"), order["id"]))
         return {"provider": "stripe", "reference": session.get("id"),
                 "instructions": f"Checkout de Stripe (sandbox si sk_test): {session.get('url')}",
                 "url": session.get("url")}
@@ -118,6 +121,7 @@ def create_deposit_request(config, db, order):
         pix = payments.mercadopago_create_pix(config, amount_brl, desc,
                                               payer_email=order.get("client_email") or None,
                                               external_reference=f"{order['public_id']}:deposit")
+        db.execute("UPDATE orders SET deposit_ref=? WHERE id=?", (str(pix.get("id")), order["id"]))
         return {"provider": "mercadopago", "reference": str(pix.get("id")),
                 "instructions": "Pix generado (sandbox si usás token de prueba).",
                 "qr": (pix.get("point_of_interaction") or {}).get("transaction_data", {}).get("qr_code", "")}

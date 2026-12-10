@@ -38,6 +38,22 @@ DEFAULTS = {
         "preferred_models": [],
         "timeout_seconds": 60,
     },
+    "operation_mode": "supervised",  # supervised|autonomous|paused (ver worker/modes.py)
+    "bidding": {
+        "enabled": False,            # postularse en Freelancer requiere opt-in explícito
+        "live": False,               # false = dry-run; true = postula de verdad (con autorización)
+        "daily_cap": 5,
+        "min_budget_usd": 50,
+        "min_score": 60,
+        "period_days": 7,
+        "milestone_percentage": 50,
+    },
+    "cloud_orders": {
+        "enabled": False,            # portal HTTPS (Vercel+Supabase) — ver docs/PORTAL.md
+        "supabase_url": "",
+        "secret_key": "",            # sb_secret_... — SOLO en config.local.json, nunca git
+        "poll_seconds": 120,
+    },
     "max_concurrent_agents": 2,      # concurrencia inicial baja (Catalina/RAM)
     "prevent_sleep_while_working": False,  # opt-in: caffeinate durante el demonio
     "lead_area": "Florianópolis",    # área para captación directa (OSM)
