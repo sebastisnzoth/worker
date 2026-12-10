@@ -1,10 +1,10 @@
 # Limitaciones y pendientes (transparencia obligatoria)
 
 Este documento lista lo que WORKER **no** puede o **no** está garantizado aún.
-Actualizado: 2026-12-10 · Versión 1.1.0
+Actualizado: 2026-12-10 · Versión 1.2.0
 
 ## Lo que funciona y está verificado en este entorno de desarrollo
-- ✅ Pipeline completo buscar→evaluar→proponer con datos de prueba (43 tests automatizados, CI en GitHub Actions sobre Ubuntu 22.04 y macOS 13 Intel).
+- ✅ Pipeline completo buscar→evaluar→proponer con datos de prueba (56 tests automatizados, CI en GitHub Actions sobre Ubuntu 22.04 y macOS 13 Intel).
 - ✅ Lógica de conexión FreeLLMAPI/FCC probada contra un servidor simulado local (auth Bearer, 401/403, selección de modelo gratuito, circuit breaker, límites de consumo, fallback FreeLLMAPI→FCC).
 - ✅ Circuito comercial completo (portal→pedido→anticipo→producción→saldo→entrega) verificado en sandbox manual vía API (órdenes de prueba eliminadas del repo).
 - ✅ Firma de webhooks Stripe y Mercado Pago verificada por tests unitarios.
@@ -45,3 +45,12 @@ Actualizado: 2026-12-10 · Versión 1.1.0
 
 ## Cómo reportar
 Issue en https://github.com/sebastisnzoth/worker — incluí `scripts/diagnostico.command` (sin claves), `data/worker-install.log` si falló la instalación, y el contenido relevante de `data/worker.log`.
+
+## Fase 3 (v1.2.0) — adicional
+- ⚠️ **Portal público en Vercel detrás de Vercel Authentication** (plan Hobby): el alias responde con la pantalla de login hasta que desactives "Deployment Protection" del proyecto o agregues un dominio propio. No es un bug del portal; es la protección por defecto de Vercel.
+- ⚠️ **Freelancer**: código real (API oficial, dry-run por defecto) pero **sin token OAuth tuyo no se postula nada**. Ningún bot ni costo por postular.
+- ⚠️ **Upwork**: requiere OAuth aprobado por Upwork (permisos comerciales). **Workana**: no existe API pública — no se postula hasta tener mecanismo permitido por ellos.
+- ⚠️ **Email comercial real**: requiere OAuth/credenciales tuyas; sin ellas el MAILER no envía (dry-run).
+- ⚠️ **Cobros Stripe/MP**: solo polling local y registro en ledger; **no hay producción financiera** hasta sandbox verificado + tus cuentas verificadas. USD 0 cobrados hasta que ocurra.
+- ℹ️ **Supabase**: descartado por el dueño — WORKER y su SQLite corren local en el Mac; ninguna base externa guarda datos de clientes. `cloud_orders` queda desactivado.
+- ✅ 56/56 tests automatizados pasan en este entorno; **Catalina 10.15 real sigue sin verificar**.

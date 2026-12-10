@@ -17,7 +17,8 @@ EXCLUDE_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
 EXCLUDE_FILES = {"config.local.json", ".env"}
 EXCLUDE_PREFIXES = ("data/runtime.db", "data/EMERGENCY_STOP", "data/.cache_rates.json",
                     "data/worker.log", "data/worker-install.log", "data/.heartbeat",
-                    "data/.worker.pid", "data/backups/", "installer/WORKER-installer-")
+                    "data/.worker.pid", "data/backups/", "data/workspaces/",
+                    "installer/WORKER-installer-")
 
 
 def _excluded(rel):

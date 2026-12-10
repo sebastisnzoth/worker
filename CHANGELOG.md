@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.2.0] — 2026-12-10
+
+Fase 3: circuito comercial completo sobre la base local (WORKER corre en tu Mac; **sin Supabase ni bases externas**).
+
+### Añadido
+- **Selección inteligente** (`selection.py`): descarta trabajos presenciales; solo proyectos digitales ejecutables (web, código, automation, traducciones, copy, datos, documentos, investigación comercial) con chequeo de presupuesto, capacidad técnica, capacidad/plazo, rentabilidad y razón de descarte persistida (`filtered_reason`).
+- **Modos operativos** (`modes.py`): Supervisado (default) · Autónomo bajo políticas autorizadas · Pausado. Contratos, gastos y operaciones fuera de política siempre requieren humano; presupuesto máximo sigue en USD 0.
+- **Postulación real con autorización** (`bidding.py`): Freelancer vía API oficial (dry-run por defecto, tope diario, sin auto-retry, sin costo por postular). Upwork requiere OAuth aprobado por ellos; Workana no tiene API pública — no se postula hasta tener mecanismo permitido. Ninguna propuesta se envía sin `auto_send_proposals` + tu aprobación.
+- **Negociación por correo**: `emailer.py` clasifica respuestas entrantes (`intent.py`, ES/PT/EN), detecta aceptación y crea pedido con precios de catálogo; `negotiator._policy_for` mapea mensaje→servicio (piso `min_price_usd`, sin superar `max_discount_pct`); respuestas bajo piso → aprobación humana. Texto del cliente se trata como dato no confiable (anti prompt-injection).
+- **Cobros por polling local** (`payment_poller.py`): consulta Stripe/Mercado Pago desde tu Mac (sin webhooks públicos), idempotente (`poll-*`), registra depósitos/saldos en el ledger con flag `sandbox`; producción financiera sigue bloqueada hasta sandbox verificado + cuenta verificada por vos.
+- **Producción en workspaces aislados** (`workspaces.py`): `data/workspaces/<W-id>/` con versiones `v001…`, sha256, validación CSV/JSON/Python; **nunca ejecuta código del cliente**.
+- **`cloud_orders.py`**: importador de pedidos apagado por defecto; sin Supabase no hay auto-import (decisión del dueño: WORKER se ejecuta en su Mac).
+- **Panel**: tarjeta de modo (Supervisado/Autónomo/Pausado) + endpoints `/api/mode`, `/api/bid/<id>`; estado expone reconciliación y actividad de negociación.
+- **Portal comercial público**: `cloud/portal/index.html` — estático, HTTPS (Vercel `worker-portal`), catálogo inline real, sin backend y sin contacto inventado; pedido se cierra por el canal que configures. Panel/SQLite/FreeLLMAPI permanecen locales.
+- **CI/artefactos**: `installer/build_installer.py` excluye `data/workspaces/`; `docs/PORTAL.md`; `VERSION` 1.2.0.
+
+### Reglas permanentes (no negociables)
+- Postulaciones: nunca pagas, nunca bots prohibidos, sin credenciales inventadas; cada propuesta real queda con `external_id`.
+- Ingresos: solo cuentan como cobrados los verificados en el ledger (Stripe/MP), `verified=1` y no-sandbox para la meta.
+- Pruebas: 56/56 automatizadas; integraciones que requieren tu Mac/tus cuentas están **sin verificar** y se declaran como tales. Catalina 10.15 real: **no verificada**.
+
+### Conocido / pendiente
+- Deploy del portal en Vercel detrás de Vercel Authentication (plan Hobby): hay que desactivar "Deployment Protection" en el proyecto o agregar dominio propio para acceso público.
+- Freelancer: requiere tu `FREELANCER_OAUTH_TOKEN`; Upwork: requiere OAuth aprobado; Workana: sin vía oficial.
+- Cobro real (Stripe/MP) y email comercial real: requieren tus credenciales/OAuth y cuenta verificada.
+
 ## [1.1.0] — 2026-12-10
 
 Fase 2: autonomía comercial real (venta directa + portal + circuito de cobro), endurecimiento de seguridad.

@@ -127,7 +127,24 @@ data/              runtime (SQLite, entregables) — no se versiona
 - [docs/LIMITACIONES.md](docs/LIMITACIONES.md) — **qué falta y qué no está verificado**
 - [CHANGELOG.md](CHANGELOG.md) — historial
 
-## Aceptación de la v1.1.0
+## Aceptación de la v1.2.0
+
+Fase 3: circuito comercial completo (selección digital → postulación → negociación por
+políticas → contrato → anticipo verificado → producción → QA → entrega → saldo verificado).
+Todo lo que requiere cuentas/credenciales tuyas sigue **pendiente de verificación en tu Mac**.
+
+| Criterio | Estado |
+|---|---|
+| Portal comercial publicado (HTTPS) | ✅ Desplegado en Vercel (`worker-portal`); **hoy detrás del login de Vercel Authentication** — desactivá "Deployment Protection" del proyecto o agregá un dominio propio para que sea público |
+| Postulaciones Freelancer | ✅ Código dry-run + tope diario + HTTP real; **falta tu token OAuth** y confirmación en vivo |
+| Upwork/Workana | ⚠️ Sin API pública/OAuth aprobado aún — no se postula (honesto) |
+| Negociación autónoma | ✅ Código + tests; borradores siempre detrás de aprobación humana salvo `negotiation.auto_reply=true` |
+| Cobros Stripe/MP | ✅ Polling local idempotente (sin webhooks públicos); **falta transacción real tuya** |
+| Producción en workspaces aislados | ✅ Workspaces por pedido, sha256, versiones, nunca ejecuta código del cliente — verificado por tests |
+| Entregas con link privado | ✅ Verificado (archivo + token + anti-traversal) |
+| Modo Supervisado/Autónomo/Pausado | ✅ Código + tests; contratos/gastos siempre piden humano |
+| Catalina 10.15 real | ❌ **Nunca ejecutado en 10.15** — `instalar.command` te toca a vos |
+
 
 | Criterio | Estado |
 |---|---|
