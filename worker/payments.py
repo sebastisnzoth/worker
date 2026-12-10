@@ -180,16 +180,28 @@ def mercadopago_create_pix(config, amount_brl, description, payer_email=None, ex
 
 
 # ------------------------------------------------------------------ PayPal
-def paypal_create_order(config, amount_usd, description):
+def paypal_is_sandbox(config):
     cfg = _provider_cfg(config, "paypal")
-    if not provider_enabled(config, "paypal"):
-        raise PermissionDenied("PayPal deshabilitado. Activá payments.paypal en config.local.json.")
-    sandbox = bool(cfg.get("sandbox", True))
-    base = "https://api-m.sandbox.paypal.com" if sandbox else "https://api-m.paypal.com"
+    return bool(cfg.get("sandbox", True))
+
+
+def paypal_production_approved(config):
+    """La producción real requiere aprobación explícita del dueño (producción = dinero real)."""
+    cfg = _provider_cfg(config, "paypal")
+    return (not paypal_is_sandbox(config)) and bool(cfg.get("production_approved"))
+
+
+def _paypal_base(cfg):
+    return "https://api-m.sandbox.paypal.com" if bool(cfg.get("sandbox", True)) else "https://api-m.paypal.com"
+
+
+def _paypal_token(cfg):
     import base64
-    creds = base64.b64encode(f"{cfg.get('client_id','')}:{cfg.get('client_secret','')}".encode()).decode()
+    if not cfg.get("client_id") or not cfg.get("client_secret"):
+        raise PaymentError("Faltan payments.paypal.client_id / client_secret")
+    creds = base64.b64encode(f"{cfg['client_id']}:{cfg['client_secret']}".encode()).decode()
     req = urllib.request.Request(
-        f"{base}/v1/oauth2/token",
+        f"{_paypal_base(cfg)}/v1/oauth2/token",
         data=b"grant_type=client_credentials",
         method="POST")
     req.add_header("Authorization", f"Basic {creds}")
@@ -200,16 +212,95 @@ def paypal_create_order(config, amount_usd, description):
     except Exception as e:
         raise PaymentError(f"PayPal auth falló: {e}")
     access = tok.get("access_token")
+    if not access:
+        raise PaymentError("PayPal no devolvió access_token")
+    return access
+
+
+def paypal_approve_url(order):
+    """URL de aprobación del comprador dentro de la respuesta de PayPal."""
+    for link in (order or {}).get("links") or []:
+        if link.get("rel") in ("approve", "payer-action"):
+            return link.get("href")
+    return None
+
+
+def paypal_create_order(config, amount_usd, description, reference_id=None,
+                        custom_id=None, kind=None):
+    cfg = _provider_cfg(config, "paypal")
+    if not provider_enabled(config, "paypal"):
+        raise PermissionDenied("PayPal deshabilitado. Activá payments.paypal en config.local.json.")
+    # Producción real solo con aprobación explícita del dueño
+    if not paypal_is_sandbox(config) and not bool(cfg.get("production_approved")):
+        raise PermissionDenied(
+            "PayPal en modo LIVE bloqueado: falta payments.paypal.production_approved=true "
+            "(el dueño autoriza la producción solo tras verificar la captura en sandbox).")
+    access = _paypal_token(cfg)
+    unit = {"description": description[:120],
+            "amount": {"currency_code": "USD", "value": f"{float(amount_usd):.2f}"}}
+    if reference_id:
+        unit["reference_id"] = str(reference_id)[:256]
+    if custom_id:
+        unit["custom_id"] = str(custom_id)[:127]
+    if reference_id:
+        unit["invoice_id"] = str(reference_id)[:127]
     status, order = _http_json(
-        f"{base}/v2/checkout/orders", method="POST",
+        f"{_paypal_base(cfg)}/v2/checkout/orders", method="POST",
         headers={"Authorization": f"Bearer {access}"},
-        body={"intent": "CAPTURE",
-              "purchase_units": [{"description": description[:120],
-                                  "amount": {"currency_code": "USD",
-                                             "value": f"{float(amount_usd):.2f}"}}]})
+        body={"intent": "CAPTURE", "purchase_units": [unit]})
     if status >= 400:
         raise PaymentError(f"PayPal HTTP {status}: {json.dumps(order)[:300]}")
     return order
+
+
+def paypal_get_order(config, order_id):
+    cfg = _provider_cfg(config, "paypal")
+    if not provider_enabled(config, "paypal"):
+        raise PermissionDenied("PayPal deshabilitado.")
+    access = _paypal_token(cfg)
+    status, order = _http_json(
+        f"{_paypal_base(cfg)}/v2/checkout/orders/{order_id}",
+        headers={"Authorization": f"Bearer {access}"})
+    if status >= 400:
+        raise PaymentError(f"PayPal HTTP {status}: {json.dumps(order)[:300]}")
+    return order
+
+
+def paypal_capture_order(config, order_id):
+    """Captura una orden APPROVED. Solo movimientos de COBRO (nunca retiros/transferencias)."""
+    cfg = _provider_cfg(config, "paypal")
+    if not provider_enabled(config, "paypal"):
+        raise PermissionDenied("PayPal deshabilitado.")
+    if not paypal_is_sandbox(config) and not bool(cfg.get("production_approved")):
+        raise PermissionDenied(
+            "PayPal en modo LIVE bloqueado: falta payments.paypal.production_approved=true.")
+    access = _paypal_token(cfg)
+    status, capture = _http_json(
+        f"{_paypal_base(cfg)}/v2/checkout/orders/{order_id}/capture", method="POST",
+        headers={"Authorization": f"Bearer {access}"},
+        body={})
+    if status >= 400:
+        raise PaymentError(f"PayPal capture HTTP {status}: {json.dumps(capture)[:300]}")
+    return capture
+
+
+def paypal_capture_details(capture_body):
+    """Extrae (capture_id, amount_usd, fee_usd, currency) de la respuesta de captura."""
+    try:
+        units = (capture_body or {}).get("purchase_units") or []
+        captures = (((units[0] if units else {}).get("payments") or {}).get("captures")) or []
+        cap = captures[0] if captures else {}
+        amount = float((cap.get("amount") or {}).get("value") or 0)
+        currency = (cap.get("amount") or {}).get("currency_code", "USD")
+        breakdown = cap.get("seller_receivable_breakdown") or {}
+        fee = float((breakdown.get("paypal_fee") or {}).get("value") or 0)
+        capture_id = cap.get("id") or capture_body.get("id")
+        status = cap.get("status") or capture_body.get("status")
+        return {"capture_id": capture_id, "amount_usd": amount, "fee_usd": fee,
+                "currency": currency, "status": status}
+    except Exception:
+        return {"capture_id": None, "amount_usd": 0.0, "fee_usd": 0.0,
+                "currency": "USD", "status": "UNKNOWN"}
 
 
 # --------------------------------------------------- libro mayor / duplicados

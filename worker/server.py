@@ -24,6 +24,7 @@ from . import payments as pay
 from .catalog import public_list
 from . import modes
 from . import orders as orders_mod
+from . import activate as activate_mod
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DASHBOARD = os.path.join(BASE, "dashboard")
@@ -114,6 +115,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/mode":
             cfg = load_config()
             return self._json(modes.describe(cfg))
+        if path == "/api/activate":
+            return self._json(activate_mod.readiness(load_config(), self.db))
         if path == "/api/llm/diagnose":
             client = FreeLLMClient(load_config(), db=self.db, guard=Guard(load_config(), self.db))
             return self._json(client.diagnose())
@@ -254,6 +257,12 @@ class Handler(SimpleHTTPRequestHandler):
             out = orders_mod.handle_payment_confirmed(self.db, order["public_id"],
                                                       f"manual-{kind}-{int(time.time())}", kind)
             return self._json(out)
+
+        # --- ACTIVAR OPERACIÓN COMERCIAL: verifica requisitos y ejecuta el circuito ---
+        if path == "/api/activate":
+            cfg = load_config()
+            out = activate_mod.activate(cfg, self.db)
+            return self._json(out, status=200 if out.get("ok") else 409)
 
         # --- Modo operativo: supervised|autonomous|paused ---
         if path == "/api/mode":
@@ -543,6 +552,13 @@ class Handler(SimpleHTTPRequestHandler):
             "suppressions": suppressions["c"] if suppressions else 0,
             "reconciliation": reconciliation,
             "operation_mode": modes.describe(cfg),
+            "followups_pending": (self.db.query_one(
+                "SELECT COUNT(*) c FROM followups WHERE status='pending'") or {"c": 0})["c"],
+            "payments": {name: {"enabled": bool(p.get("enabled")),
+                                "sandbox": bool(p.get("sandbox", True)) if name in ("stripe", "mercadopago", "paypal") else None,
+                                "production_approved": bool(p.get("production_approved")) if name == "paypal" else None}
+                         for name, p in ((cfg.get("payments") or {}).items())
+                         if isinstance(p, dict)},
             "cloud_orders": {"enabled": bool((cfg.get("cloud_orders") or {}).get("enabled")),
                              "configured": bool((cfg.get("cloud_orders") or {}).get("supabase_url"))
                              and bool((cfg.get("cloud_orders") or {}).get("secret_key"))},

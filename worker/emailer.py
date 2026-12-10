@@ -85,6 +85,8 @@ def send_email(config, db, to_addr, subject, body, lang="es", campaign="manual",
         db.execute(
             "INSERT INTO outreach_log(channel, to_ref, subject, body_hash, status, detail) VALUES ('email',?,?,?,'sent',?)",
             (email_addr, subject[:200], body_hash, f"campaña={campaign}"))
+        from . import followup
+        followup.schedule_from_send(db, email_addr, campaign, subject, body, lang=lang)
         return {"ok": True, "status": "sent"}
     except Exception as e:
         db.execute(
@@ -118,11 +120,17 @@ def check_replies(config, db, limit=20):
                 if kind == "unsubscribe":
                     if from_addr:
                         suppress(db, from_addr, "baja por respuesta de correo")
+                        from . import followup as _fu
+                        _fu.mark_suppressed(db, from_addr)
                     db.execute(
                         "INSERT INTO outreach_log(channel, to_ref, subject, status, detail) VALUES ('email',?,?,'unsubscribe',?)",
                         (from_addr, "(respuesta)", "baja procesada por respuesta"))
                     found += 1
                     continue
+                else:
+                    if from_addr:
+                        from . import followup as _fu
+                        _fu.mark_replied(db, from_addr)
                 db.execute(
                     "INSERT INTO outreach_log(channel, to_ref, subject, status, detail) VALUES ('email',?,?,'replied',?)",
                     (from_addr, f"(respuesta: {kind})", "respuesta capturada de tu bandeja"))

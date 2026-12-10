@@ -4,5 +4,5 @@ Paquete principal. Usa únicamente la biblioteca estándar de Python 3
 para máxima compatibilidad con macOS 10.15 (Catalina, Intel).
 """
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 __system__ = "WORKER"

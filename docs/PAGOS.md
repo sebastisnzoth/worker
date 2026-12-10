@@ -4,6 +4,7 @@
 
 | Proveedor | Uso | Modo por defecto |
 |---|---|---|
+| **PayPal** | **Principal internacional** — checkout con aprobación + captura automática por sondeo local | sandbox, deshabilitado; producción solo con `production_approved=true` |
 | **Mercado Pago (Pix)** | Brasil — cobros en BRL | sandbox, deshabilitado |
 | **Stripe** | Internacional — tarjetas, USD | sandbox, deshabilitado |
 | **PayPal** | Alternativa internacional | sandbox, deshabilitado |
@@ -11,6 +12,20 @@
 
 Sin credenciales configuradas, todos están **deshabilitados**: no se puede
 cobrar ni simular cobros, y el portal lo dice honestamente en vez de inventar un link.
+
+## PayPal (principal): anticipo → captura → conciliación
+
+1. `create_deposit_request` / `create_balance_request` usan PayPal si está habilitado
+   (si no, Stripe/MP). Crea la orden con `custom_id = W-ID:deposit|balance`.
+2. El cliente abre el link de aprobación (`paypal_approve_url`) y aprueba en PayPal.
+3. Cada ciclo, `payment_poller.poll_once` consulta la orden; si está `APPROVED` la **captura**
+   (solo cobro — no existe ninguna función de retiro/transferencia) y registra el ledger
+   como `poll-paypal-<capture_id>` con la comisión real de PayPal. Si ya estaba `COMPLETED`,
+   la concilia sin duplicar.
+4. La captura conciliada avanza el pedido automáticamente (`deposit_paid→in_production` /
+   `awaiting_balance→completed`), igual que con webhooks pero sin endpoint público.
+5. **Producción real**: `payments.paypal.sandbox=false` + `payments.paypal.production_approved=true`
+   SOLO cuando el dueño verificó la captura en sandbox. Sin eso, todo cobro falla cerrado.
 
 ## El circuito completo (portal → entrega)
 

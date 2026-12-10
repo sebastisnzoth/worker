@@ -19,7 +19,7 @@ def cmd_status(_args):
     db = Database()
     cfg = load_config()
     fin = FinanceAgent(db, Memory(db), FreeLLMClient(cfg, db=db), Guard(cfg, db), cfg).summary()
-    print(f"WORKER v1.2.0 — Meta USD {fin['goal_usd']}/mes")
+    print(f"WORKER v1.2.1 — Meta USD {fin['goal_usd']}/mes")
     print(f"Ingresos: USD {fin['income_usd']} (verificados: USD {fin['verified_income_usd']}) "
           f"→ BRL {fin['income_brl']} / ARS {fin['income_ars']}")
     print(f"Progreso: {fin['progress_pct']}% — faltan USD {fin['remaining_usd']}")
@@ -155,6 +155,28 @@ def cmd_bid(args):
     return 0 if out.get("ok") else 1
 
 
+def cmd_followups(_args):
+    from .followup import due_followups, pending_count
+    db = Database()
+    print(f"Seguimientos pendientes: {pending_count(db)}")
+    for item in due_followups(db, limit=20):
+        print(f"  #{item['id']} {item['email']} campaña={item['campaign']} "
+              f"intentos={item['attempts']} próximo={item['next_at']}")
+    return 0
+
+
+def cmd_activate(args):
+    from . import activate as activate_mod
+    cfg = load_config()
+    db = Database()
+    if args.check_only:
+        out = activate_mod.readiness(cfg, db)
+    else:
+        out = activate_mod.activate(cfg, db)
+    print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
+    return 0 if out.get("ready", out.get("ok")) else 1
+
+
 def cmd_serve(args):
     from .server import main as serve_main
     serve_main(port=args.port)
@@ -176,7 +198,7 @@ def main(argv=None):
     p = sub.add_parser("emergency", help="stop|release")
     p.add_argument("action", choices=["stop", "release"])
     p.set_defaults(func=cmd_emergency)
-    sub.add_parser("reconcile", help="Sondeo local de Stripe/MP: confirma pagos reales/sandbox").set_defaults(func=cmd_reconcile)
+    sub.add_parser("reconcile", help="Sondeo local de PayPal/Stripe/MP: confirma pagos reales/sandbox").set_defaults(func=cmd_reconcile)
     sub.add_parser("cloud-orders", help="Importa pedidos pendientes del portal HTTPS (Supabase)").set_defaults(func=cmd_cloud_orders)
     p = sub.add_parser("mode", help="Ver o cambiar modo operativo: supervised|autonomous|paused")
     p.add_argument("target", nargs="?", default=None)
@@ -185,6 +207,11 @@ def main(argv=None):
     p.add_argument("opportunity_id", type=int)
     p.add_argument("--amount", type=float, default=None)
     p.set_defaults(func=cmd_bid)
+    sub.add_parser("followups", help="Seguimientos comerciales pendientes").set_defaults(func=cmd_followups)
+    p = sub.add_parser("activate", help="ACTIVAR operación comercial: verifica requisitos y ejecuta el circuito")
+    p.add_argument("--check", dest="check_only", action="store_true",
+                   help="Solo verifica requisitos, no ejecuta nada")
+    p.set_defaults(func=cmd_activate)
     p = sub.add_parser("serve", help="Panel de control")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=cmd_serve)

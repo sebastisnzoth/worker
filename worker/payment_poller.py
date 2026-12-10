@@ -1,14 +1,72 @@
-"""Sondeo local de pagos (Stripe / Mercado Pago) — sin webhook público.
+"""Sondeo local de pagos (PayPal / Stripe / Mercado Pago) — sin webhook público.
 
 En la Mac del usuario no hay endpoint HTTPS público, así que en vez de esperar
 webhooks, WORKER CONSULTA la API del proveedor cada ciclo para los pedidos que
 siguen pendientes de pago (deposit_ref / balance_ref guardados al crear la
-solicitud). Idempotente: transaction/session ya confirmadas no duplican.
+solicitud). Para PayPal, un pedido APPROVED se CAPTURA automáticamente (solo
+cobro — nunca retiros/transferencias) y la captura se concilia en el ledger.
+Idempotente: la misma captura/sesión/pago confirmada no se duplica.
 """
 import json
 
 from . import payments
 from .orders import handle_payment_confirmed
+
+
+def _paypal_poll_and_capture(config, db, order, kind, ref):
+    """Sondea una orden PayPal; si está APPROVED la captura (cobro, no retiro).
+
+    Devuelve dict(outcome, detail) con outcome en:
+    'captured' | 'already_completed' | 'pending' | 'skipped' | 'error'
+    """
+    sandbox = payments.paypal_is_sandbox(config)
+    try:
+        po = payments.paypal_get_order(config, ref)
+    except Exception as e:
+        return {"outcome": "error", "detail": str(e)[:200]}
+    status = (po or {}).get("status")
+    if status == "APPROVED":
+        try:
+            cap = payments.paypal_capture_order(config, ref)
+        except Exception as e:
+            return {"outcome": "error", "detail": f"captura falló: {e}"[:200]}
+        details = payments.paypal_capture_details(cap)
+        if (details.get("status") or "").upper() not in ("COMPLETED",):
+            return {"outcome": "error", "detail": f"captura con estado inesperado: {details.get('status')}"[:200]}
+        amount = details["amount_usd"] or float(order["amount_usd"]) * (float(order.get("deposit_pct") or 0.5) if kind == "deposit" else (1 - float(order.get("deposit_pct") or 0.5)))
+        _confirm(db, order, amount, f"poll-paypal-{details['capture_id']}", kind,
+                 "paypal", sandbox, ref, fee=details["fee_usd"] or None, actions=[])
+        db.activity("FINANCE",
+                    f"PayPal {'SANDBOX' if sandbox else 'LIVE'}: captura {details['capture_id']} "
+                    f"para {order['public_id']} ({kind}) USD {amount:.2f}", "success")
+        return {"outcome": "captured", "capture_id": details["capture_id"], "amount_usd": amount}
+    if status == "COMPLETED":
+        details = {}
+        try:
+            for unit in (po.get("purchase_units") or []):
+                for c in (((unit.get("payments") or {}).get("captures")) or []):
+                    details = c
+        except Exception:
+            details = {}
+        capture_id = details.get("id") or ref
+        cap_amount = None
+        try:
+            cap_amount = float((details.get("amount") or {}).get("value") or 0)
+        except Exception:
+            cap_amount = None
+        fee = None
+        try:
+            fee = float(((details.get("seller_receivable_breakdown") or {}).get("paypal_fee") or {}).get("value") or 0)
+        except Exception:
+            fee = None
+        amount = cap_amount or float(order["amount_usd"]) * (float(order.get("deposit_pct") or 0.5) if kind == "deposit" else (1 - float(order.get("deposit_pct") or 0.5)))
+        _confirm(db, order, amount, f"poll-paypal-{capture_id}", kind,
+                 "paypal", sandbox, ref, fee=fee, actions=[])
+        return {"outcome": "already_completed", "capture_id": capture_id, "amount_usd": amount}
+    if status in ("VOIDED", "EXPIRED"):
+        db.activity("FINANCE", f"Orden PayPal {ref} para {order['public_id']} está {status} — pedido requiere nueva solicitud de pago", "warn")
+        return {"outcome": "skipped", "detail": status}
+    return {"outcome": "pending", "detail": f"estado PayPal: {status}"}
 
 
 def _stripe_session(config, session_id):
@@ -41,7 +99,7 @@ def poll_once(config, db):
     stripe_sandbox = payments.stripe_is_sandbox(config)
     mp_sandbox = payments.mercadopago_is_sandbox(config)
     pending = db.query(
-        "SELECT id, public_id, status, deposit_ref, balance_ref, service_key, amount_usd "
+        "SELECT id, public_id, status, deposit_ref, balance_ref, service_key, amount_usd, deposit_pct "
         "FROM orders WHERE status IN ('pending_payment','awaiting_balance') "
         "AND (COALESCE(deposit_ref,'') != '' OR COALESCE(balance_ref,'') != '')")
     for order in pending:
@@ -50,8 +108,9 @@ def poll_once(config, db):
         if not ref:
             continue
         try:
-            # Intentar Stripe si el ref parece una Checkout Session, si no MP.
-            if str(ref).startswith("cs_"):
+            # Detectar proveedor por la forma de la referencia: PayPal es el principal.
+            ref_str = str(ref)
+            if ref_str.startswith("cs_"):
                 session, err = _stripe_session(config, ref)
                 if err:
                     db.activity("FINANCE", f"Sondeo Stripe falló para {order['public_id']}: {err}", "warn")
@@ -66,7 +125,7 @@ def poll_once(config, db):
                 if paid:
                     _confirm(db, order, amount_usd, ext, kind, "stripe", sandbox, ref,
                              fee=None, actions=actions)
-            else:
+            elif ref_str.isdigit():
                 payment, err = _mp_payment(config, ref)
                 if err:
                     db.activity("FINANCE", f"Sondeo MP falló para {order['public_id']}: {err}", "warn")
@@ -97,6 +156,20 @@ def poll_once(config, db):
                     _confirm(db, order, amount_usd or float(order["amount_usd"]) * (0.5 if kind == "deposit" else 0.5),
                              f"poll-mp-{payment.get('id')}", kind, "mercadopago", mp_sandbox, ref,
                              fee=fee_usd, actions=actions)
+            else:
+                # PayPal (referencia alfanumérica típica, p. ej. 7RD75161J8529160S)
+                if not payments.provider_enabled(config, "paypal"):
+                    db.activity("FINANCE", f"{order['public_id']}: referencia {ref} no es Stripe/MP y PayPal está deshabilitado", "warn")
+                    continue
+                res = _paypal_poll_and_capture(config, db, order, kind, ref)
+                if res.get("outcome") in ("captured", "already_completed"):
+                    actions.append({"order": order["public_id"], "kind": kind,
+                                    "amount_usd": round(res.get("amount_usd") or 0, 2),
+                                    "provider": "paypal", "sandbox": bool(payments.paypal_is_sandbox(config)),
+                                    "advanced": True,
+                                    "capture_id": res.get("capture_id")})
+                elif res.get("outcome") == "error":
+                    db.activity("FINANCE", f"PayPal polling falló para {order['public_id']}: {res.get('detail')}", "error")
         except Exception as e:
             db.activity("FINANCE", f"Sondeo de pago falló para {order['public_id']}: {e}", "error")
     return {"polled": len(pending), "actions": actions}

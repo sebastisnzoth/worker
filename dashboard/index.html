@@ -94,6 +94,18 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
   </div>
 </div>
 
+<!-- ACTIVAR OPERACIÓN COMERCIAL -->
+<div class="card" style="margin-top:14px;border-color:#166534;box-shadow:0 0 0 1px #166534 inset">
+  <div class="section-head"><div><h2>⚡ ACTIVAR OPERACIÓN COMERCIAL</h2><div class="small">Verifica requisitos (modo, cobros, email, IA, oportunidades) y ejecuta el circuito bajo políticas autorizadas. Contratos/gastos/precios bajo el piso siguen pidiendo tu aprobación.</div></div><span class="pill" id="activatePill">verificando…</span></div>
+  <div id="activateBlockers" class="small" style="margin-top:8px;color:#f87171;white-space:pre-line"></div>
+  <div id="activateNotes" class="small" style="margin-top:6px;color:#86efac;white-space:pre-line"></div>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" id="activateBtn" style="background:#16a34a;border-color:#15803d;font-weight:700">⚡ ACTIVAR OPERACIÓN COMERCIAL</button>
+    <button class="btn btn-sm" id="activateCheckBtn">🔍 Verificar requisitos</button>
+  </div>
+  <div id="activateResult" class="small" style="margin-top:8px"></div>
+</div>
+
 <!-- KPIs -->
 <div class="grid">
   <div class="card s3"><div class="label">Progreso hacia la meta</div><div class="big" id="kPct">0%</div><div class="bar"><i id="kBar"></i></div><div class="small" id="kRemain">Faltan USD 2.000</div></div>
@@ -407,7 +419,42 @@ $('hunterBtn').onclick = async () => { $('hunterBtn').disabled=true; $('hunterBt
 $('stopBtn').onclick = async () => { if(confirm('¿Activar PARADA DE EMERGENCIA? WORKER dejará de ejecutar acciones.')){ await api('/api/emergency/stop','POST'); toast('Parada de emergencia activada'); load(); } };
 $('releaseBtn').onclick = async () => { await api('/api/emergency/release','POST'); toast('Emergencia liberada'); load(); };
 
+// ---- ACTIVAR OPERACIÓN COMERCIAL
+async function loadActivate(){
+  try{
+    const d = await api('/api/activate');
+    const pill = $('activatePill');
+    const blockers = (d.blockers||[]);
+    $('activateBlockers').textContent = blockers.length ? ('⛔ Bloqueos:\n· ' + blockers.join('\n· ')) : '';
+    $('activateNotes').textContent = (d.warnings||[]).length ? ('⚠️ ' + d.warnings.join('\n⚠️ ')) : '';
+    pill.textContent = d.ready ? 'LISTO PARA ACTIVAR' : 'BLOQUEADO ('+blockers.length+')';
+    pill.style.borderColor = d.ready ? '#22c55e' : '#ef4444';
+    const btn = $('activateBtn');
+    btn.disabled = !d.ready;
+    btn.style.opacity = d.ready ? '1' : '.55';
+    btn.title = d.ready ? 'Ejecutar el circuito comercial bajo políticas' : 'Resolver primero los bloqueos indicados';
+    $('activateResult').textContent = (d.notes||[]).join('\n');
+  }catch(e){ $('activatePill').textContent = 'error'; }
+}
+$('activateCheckBtn').addEventListener('click', loadActivate);
+$('activateBtn').addEventListener('click', async () => {
+  if(!confirm('ACTIVAR OPERACIÓN COMERCIAL: WORKER ejecutará el circuito ahora (buscar → evaluar → proponer → sondear cobros → seguimientos) bajo el modo actual y las políticas autorizadas. ¿Continuar?')) return;
+  const btn = $('activateBtn'); btn.disabled = true; btn.textContent = '⏳ Operando…';
+  const r = await api('/api/activate','POST');
+  btn.disabled = false; btn.textContent = '⚡ ACTIVAR OPERACIÓN COMERCIAL';
+  if(r.ok){
+    $('activateResult').textContent = '✅ Circuito ejecutado: ' + r.steps + ' pasos. ' + ((r.notes||[]).slice(-1)[0]||'');
+    toast('Operación comercial ejecutada (' + r.steps + ' pasos)');
+  } else {
+    $('activateResult').textContent = '⛔ ' + ((r.blockers||[r.error||'no activado']).join('\n'));
+    toast('No se activó — ver bloqueos');
+  }
+  load(); loadActivate();
+});
+
 load();
+loadActivate();
+setInterval(loadActivate, 15000);
 // ---- Modo operativo
 async function setMode(m){
   try{

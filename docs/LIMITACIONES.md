@@ -1,7 +1,7 @@
 # Limitaciones y pendientes (transparencia obligatoria)
 
 Este documento lista lo que WORKER **no** puede o **no** está garantizado aún.
-Actualizado: 2026-12-10 · Versión 1.2.0
+Actualizado: 2026-12-10 · Versión 1.2.1
 
 ## Lo que funciona y está verificado en este entorno de desarrollo
 - ✅ Pipeline completo buscar→evaluar→proponer con datos de prueba (56 tests automatizados, CI en GitHub Actions sobre Ubuntu 22.04 y macOS 13 Intel).
@@ -54,3 +54,13 @@ Issue en https://github.com/sebastisnzoth/worker — incluí `scripts/diagnostic
 - ⚠️ **Cobros Stripe/MP**: solo polling local y registro en ledger; **no hay producción financiera** hasta sandbox verificado + tus cuentas verificadas. USD 0 cobrados hasta que ocurra.
 - ℹ️ **Supabase**: descartado por el dueño — WORKER y su SQLite corren local en el Mac; ninguna base externa guarda datos de clientes. `cloud_orders` queda desactivado.
 - ✅ 56/56 tests automatizados pasan en este entorno; **Catalina 10.15 real sigue sin verificar**.
+
+## Fase 3 activación (v1.2.1) — adicional
+- ✅ **PayPal es el proveedor principal**: creación de órdenes, captura automática vía sondeo local de APPROVED y conciliación en el ledger (`poll-paypal-<capture_id>`), verificado por tests con HTTP mockeado. **El usuario confirmó en su Mac (Catalina): autenticación PayPal OK, orden sandbox creada (7RD75161J8529160S) y enlace de pago generado** — la captura en sandbox la valida el usuario con comprador de prueba; producción bloqueada hasta `production_approved=true`.
+- ✅ **ACTIVAR OPERACIÓN COMERCIAL**: botón en el panel + `worker activate` CLI; verifica requisitos (modo, cobro, email, IA, bandeja) y ejecuta el circuito bajo políticas; contratos/gastos/piso siguen pidiendo humano.
+- ✅ **Seguimientos persistentes** (`followups`): máx. 2, responde/baja detiene la cadencia, dedup por (email, campaña), tope diario del MAILER, dry-run no consume intentos.
+- ✅ **`actualizar.command`** ahora soporta instalaciones desde ZIP (sin .git): descarga el snapshot del branch (codeload.github.com), copia código preservando `data/`, `config.local.json`, `.env` y respaldando `data/backups/`; verificado en simulación local.
+- ✅ **Selección por IA** (veto de no ejecutables, fail-open controlado) + regla determinista como base.
+- ⚠️ **Portal público**: sigue detrás de Vercel Authentication (plan Hobby) — requiere desactivar Deployment Protection en el proyecto o agregar dominio propio (acción del dueño, 2 minutos). WORKER no expone el panel ni SQLite.
+- ⚠️ Sin email comercial configurado (`scripts/gmail.command`) el MAILER opera en dry-run y no hay captación/ outreach real.
+- Los 65 tests automatizados no reemplazan la verificación en tu Mac (Catalina) ni tus cuentas reales.

@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.2.1] — 2026-12-10
+
+Activación comercial definitiva sobre v1.2.0 (todo sigue local en tu Mac; sin Supabase).
+
+### Añadido
+- **PayPal como proveedor principal de cobros internacionales**: `paypal_create_order` (con `custom_id = W-ID:deposit|balance`, `reference_id`, `invoice_id`), `paypal_get_order`, `paypal_capture_order`, `paypal_capture_details` (monto/comisión/neto), `paypal_approve_url`. Producción LIVE bloqueada hasta `payments.paypal.production_approved=true` (el dueño autoriza tras verificar captura en sandbox).
+- **Captura + conciliación automática por sondeo local** (`payment_poller`): órdenes APPROVED se capturan (solo cobro — nunca retiros/transferencias), ledger idempotente (`poll-paypal-<capture_id>`) con fee de PayPal, transición de pedido `pending_payment→in_production` / `awaiting_balance→completed`. Stripe/MP siguen soportados.
+- **ACTIVAR OPERACIÓN COMERCIAL**: botón en el panel (`/api/activate` GET=verificación, POST=ejecuta el circuito: ciclo completo + sondeo de pagos + seguimientos) y CLI `python3 agent.py activate [--check]`; bloquea si falta proveedor/modo/emergencia, informa avisos (email dry-run, IA) y arranca el motor solo sin bloqueos.
+- **Seguimiento comercial persistente** (`followup.py` + tabla `followups`): máx. 2 intentos, responde/baja detiene cadencia, dedup por (email, campaña), respeta daily_cap y supresiones, `dry_run` no consume intentos, se agenda tras cada envío real y se detiene con respuestas. Se procesa en cada ciclo (modo pausado no envía).
+- **Selección por IA** (`selection.ai_filter_new` / `ai_verify_executability`): veto de proyectos no ejecutables end-to-end; determinista rule-based como base; fail-open controlado (error del modelo ⇒ se conserva la decisión rule-based).
+- **`scripts/gmail.command`**: configura el Gmail comercial (contraseña de aplicación) verificando IMAP+SMTP antes de guardar; credenciales solo en `config.local.json` (gitignored), `auto_send=false` por defecto.
+- **`scripts/actualizar.command`**: soporte real para instalaciones desde ZIP (sin .git): descarga snapshot del branch (codeload), copia código preservando `data/`, `config.local.json`, `.env`, respalda en `data/backups/` y corre verificación/tests tras actualizar. `WORKER_BRANCH`/`WORKER_REPO`/`WORKER_HOME` configurables.
+- Panel: tarjeta ACTIVATE + estado de pagos (`/api/state.payments`) y `followups_pending`.
+
+### Honestidad
+- PayPal en sandbox hasta que el dueño verifique captura y autorice producción; 65/65 tests con HTTP mockeado; nada se cobra sin verificación del proveedor.
+- Portal público sigue detrás de Vercel Authentication (plan Hobby): desactivar Deployment Protection o agregar dominio propio (acción del dueño).
+- **USD 0 cobrados** hasta que existan pagos verificados. Catalina real sigue siendo responsabilidad de verificación del dueño.
+
 ## [1.2.0] — 2026-12-10
 
 Fase 3: circuito comercial completo sobre la base local (WORKER corre en tu Mac; **sin Supabase ni bases externas**).

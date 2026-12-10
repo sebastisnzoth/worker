@@ -127,8 +127,11 @@ data/              runtime (SQLite, entregables) — no se versiona
 - [docs/LIMITACIONES.md](docs/LIMITACIONES.md) — **qué falta y qué no está verificado**
 - [CHANGELOG.md](CHANGELOG.md) — historial
 
-## Aceptación de la v1.2.0
+## Aceptación de la v1.2.1
 
+Fase 3 + activación comercial (v1.2.1): PayPal como proveedor principal con captura y
+conciliación por sondeo local, seguimientos persistentes, botón ACTIVAR OPERACIÓN
+COMERCIAL, actualizador sin .git, portal estático publicado.
 Fase 3: circuito comercial completo (selección digital → postulación → negociación por
 políticas → contrato → anticipo verificado → producción → QA → entrega → saldo verificado).
 Todo lo que requiere cuentas/credenciales tuyas sigue **pendiente de verificación en tu Mac**.

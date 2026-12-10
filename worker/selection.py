@@ -69,3 +69,62 @@ def filter_opportunities(db, config, limit=500):
             filtered += 1
             reasons[reason] = reasons.get(reason, 0) + 1
     return {"accepted": accepted, "filtered": filtered, "reasons": reasons}
+
+
+def ai_verify_executability(opp, llm, max_words=80):
+    """Verificación por IA de que WORKER puede ejecutar el proyecto end-to-end.
+
+    Devuelve (ok: bool, reason: str). Ante cualquier fallo del modelo devuelve
+    (True, "ia_no_disponible") — la regla (classify) ya decidió y la IA solo
+    veta, nunca aprueba lo que la regla rechazó ni toca el pipeline si la IA cae.
+    """
+    if llm is None:
+        return True, "ia_no_disponible"
+    try:
+        if not llm.available():
+            return True, "ia_no_disponible"
+    except Exception:
+        return True, "ia_no_disponible"
+    prompt = (
+        "Analizá este proyecto freelance y respondé SOLO con 'SI' o 'NO' seguido de ' - ' y un motivo "
+        "de máximo 25 palabras. 'SI' significa que un agente de software puede ejecutarlo completo "
+        "(desarrollo/automation/contenidos/datos/documentos/investigación) sin presencia humana "
+        "permanente, sin títulos habilitantes y sin riesgos legales evidentes.\n\n"
+        f"Título: {opp.get('title','')}\n"
+        f"Descripción: {(opp.get('requirements') or '')[:600]}\n"
+        f"Presupuesto: {opp.get('budget_raw') or opp.get('budget_usd') or 'no publicado'}")
+    try:
+        r = llm.chat([{"role": "user", "content": prompt}], max_tokens=40, temperature=0.0)
+        text = (r.get("content") or "").strip()
+        head = text.upper().split(" - ")[0].split("\n")[0].strip().rstrip(".")
+        if head.startswith("NO"):
+            return False, f"ia: {text[:120]}"
+        return True, f"ia: {text[:80]}"
+    except Exception:
+        return True, "ia_error"
+
+
+def ai_filter_new(db, config, llm, limit=10):
+    """Segunda pasada opcional: la IA veta proyectos no ejecutables.
+
+    Se ejecuta solo si config.selection.ai_verify está habilitado y el LLM
+    responde. En duda/error, conserva la decisión rule-based (fail-open
+    controlado: nunca bloquea el pipeline por fallo del modelo).
+    """
+    sel_cfg = (config or {}).get("selection") or {}
+    if not sel_cfg.get("ai_verify", True):
+        return {"checked": 0, "vetoed": 0, "note": "ai_verify desactivado"}
+    rows = db.query(
+        "SELECT * FROM opportunities WHERE status='new' "
+        "AND (type IS NULL OR type='freelance_project') "
+        "ORDER BY found_at DESC LIMIT ?", (int(limit),))
+    checked = vetoed = 0
+    for opp in rows:
+        ok, reason = ai_verify_executability(opp, llm)
+        checked += 1
+        if not ok:
+            db.execute(
+                "UPDATE opportunities SET status='filtered', filtered_reason=? WHERE id=?",
+                (reason[:250], opp["id"]))
+            vetoed += 1
+    return {"checked": checked, "vetoed": vetoed}

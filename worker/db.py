@@ -167,6 +167,21 @@ CREATE TABLE IF NOT EXISTS outreach_log (
     detail TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS followups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL,
+    campaign TEXT NOT NULL DEFAULT 'direct',
+    subject TEXT,
+    body TEXT,
+    lang TEXT NOT NULL DEFAULT 'es',
+    status TEXT NOT NULL DEFAULT 'pending',  -- pending|done|replied|suppressed|exhausted
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_at TEXT NOT NULL DEFAULT (datetime('now','+4 days')),
+    last_error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(email, campaign)
+);
 CREATE TABLE IF NOT EXISTS suppressions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT UNIQUE NOT NULL,

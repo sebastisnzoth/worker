@@ -54,6 +54,14 @@ class AnalystAgent(Agent):
         sel = filter_opportunities(self.db, self.config)
         if sel["filtered"]:
             self.log(f"Descartadas {sel['filtered']} (empleo/no digital/budget) — {sel['accepted']} aptas", "info")
+        # Segunda pasada con IA (veto de no ejecutables; fail-open controlado)
+        try:
+            from ..selection import ai_filter_new
+            ai_res = ai_filter_new(self.db, self.config, self.llm)
+            if ai_res.get("vetoed"):
+                self.log(f"IA vetó {ai_res['vetoed']} proyectos no ejecutables (de {ai_res['checked']} revisados)", "info")
+        except Exception as e:
+            self.log(f"IA de selección no disponible ({e}); decisión rule-based vigente", "warn")
         rows = self.db.query("SELECT * FROM opportunities WHERE status='new' LIMIT 100")
         scored = 0
         for opp in rows:

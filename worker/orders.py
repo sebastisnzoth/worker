@@ -80,6 +80,19 @@ def create_balance_request(config, db, order):
     from .rates import get_rates
     amount = balance_amount(order)
     desc = f"Saldo — {order['title']} ({order['public_id']})"
+    if _p.provider_enabled(config, "paypal"):
+        try:
+            po = _p.paypal_create_order(config, amount, desc,
+                                        reference_id=f"{order['public_id']}-balance",
+                                        custom_id=f"{order['public_id']}:balance",
+                                        kind="balance")
+            db.execute("UPDATE orders SET balance_ref=? WHERE id=?", (po.get("id"), order["id"]))
+            return {"provider": "paypal", "reference": po.get("id"),
+                    "url": _p.paypal_approve_url(po),
+                    "instructions": ("Orden PayPal creada. El cliente abre el link de aprobación; "
+                                     "WORKER captura el pago en el próximo ciclo (sondeo local).")}
+        except Exception as e:
+            return {"provider": None, "instructions": f"PayPal falló: {e}"}
     if _p.provider_enabled(config, "stripe"):
         session = _p.stripe_create_checkout_session(
             config, amount, desc, client_reference_id=order["public_id"],
@@ -106,6 +119,20 @@ def create_deposit_request(config, db, order):
     """
     amount = deposit_amount(order)
     desc = f"Anticipo {int(order['deposit_pct']*100)}% — {order['title']} ({order['public_id']})"
+    if payments.provider_enabled(config, "paypal"):
+        try:
+            po = payments.paypal_create_order(config, amount, desc,
+                                              reference_id=f"{order['public_id']}-deposit",
+                                              custom_id=f"{order['public_id']}:deposit",
+                                              kind="deposit")
+            db.execute("UPDATE orders SET deposit_ref=? WHERE id=?", (po.get("id"), order["id"]))
+            return {"provider": "paypal", "reference": po.get("id"),
+                    "url": payments.paypal_approve_url(po),
+                    "instructions": ("Orden PayPal creada. Enviá el link de aprobación al cliente; "
+                                     "WORKER captura automáticamente en el próximo ciclo (sondeo local). "
+                                     + ("MODO SANDBOX." if payments.paypal_is_sandbox(config) else "MODO PRODUCCIÓN."))}
+        except Exception as e:
+            return {"provider": None, "instructions": f"PayPal falló: {e}"}
     if payments.provider_enabled(config, "stripe"):
         session = payments.stripe_create_checkout_session(
             config, amount, desc, client_reference_id=order["public_id"],
@@ -127,7 +154,7 @@ def create_deposit_request(config, db, order):
                 "qr": (pix.get("point_of_interaction") or {}).get("transaction_data", {}).get("qr_code", "")}
     return {"provider": None,
             "instructions": ("Ningún proveedor de cobro habilitado todavía. "
-                             "Configurá Stripe o Mercado Pago con scripts/pagos.command. "
+                             "Configurá PayPal (principal) o Stripe / Mercado Pago con scripts/pagos.command. "
                              "El pedido queda pending_payment y NO entra en producción.")}
 
 

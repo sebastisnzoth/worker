@@ -67,13 +67,21 @@ class Engine:
             if counts["new_opps"] == 0 and counts["scored_opps"] == 0:
                 break
 
-        # Sidebar: sondeo de pagos (Stripe/MP) — pagos realmente cobrados
+        # Sidebar: sondeo de pagos (PayPal/Stripe/MP) — pagos realmente cobrados
         try:
             from .payment_poller import poll_once
             result["payment_poll"] = poll_once(self.config, self.db)
         except Exception as e:
             result["payment_poll"] = {"error": str(e)[:200]}
             self.db.activity("FINANCE", f"Sondeo de pagos falló: {e}", "error")
+
+        # Sidebar: seguimientos comerciales vencidos (topes, bajas, sin duplicados)
+        try:
+            from .followup import process_due
+            result["followups"] = process_due(self.config, self.db)
+        except Exception as e:
+            result["followups"] = {"error": str(e)[:200]}
+            self.db.activity("MAILER", f"Seguimientos fallaron: {e}", "error")
 
         # Sidebar: pedidos del portal HTTPS (Supabase) — importación local
         try:

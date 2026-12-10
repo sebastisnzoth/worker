@@ -56,7 +56,8 @@
    "client_id": "",
    "client_secret": "",
    "webhook_id": "",
-   "sandbox": true
+   "sandbox": true,
+   "production_approved": false
   }
  },
  "platforms": {
@@ -126,5 +127,8 @@
   "supabase_url": "",
   "secret_key": "",
   "poll_seconds": 120
+ },
+ "selection": {
+  "ai_verify": true
  }
 }

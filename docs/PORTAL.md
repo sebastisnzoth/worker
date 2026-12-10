@@ -46,3 +46,16 @@ No requiere Supabase ni ninguna base de datos externa.
 4. Producción y cobro siguen las mismas salvaguardas que el resto de WORKER:
    modo Supervisado por defecto, aprobación humana para contratos y pagos,
    verificación del depósito antes de producir y del saldo antes de entregar.
+
+## Acceso público del alias (Vercel)
+
+El proyecto Vercel `worker-portal` (plan Hobby) tiene **Vercel Authentication** activa por
+defecto (`ssoProtection: all_except_custom_domains`): el alias `worker-portal-*.vercel.app`
+responde con una pantalla de login aunque el deploy sea READY. Para que sea público:
+
+1. Vercel → proyecto **worker-portal** → **Settings → Deployment Protection** →
+   **Vercel Authentication → desactivar** (o limitar a Preview), o
+2. **Settings → Domains** → agregar un dominio propio (la protección no aplica a dominios propios).
+
+Nigún tool disponible puede alternar este ajuste por vos; es una acción del dueño en el panel.
+El panel administrativo, SQLite y FreeLLMAPI nunca se publican en ningún caso.
