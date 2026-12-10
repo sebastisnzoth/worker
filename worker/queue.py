@@ -18,31 +18,36 @@ class JobQueue:
         return cur.lastrowid
 
     def dequeue(self, agents=None):
-        """Toma la próxima tarea pending (mayor prioridad, más vieja primero)."""
-        if agents:
-            marks = ",".join("?" * len(agents))
-            sql = (f"SELECT * FROM jobs WHERE status='pending' AND agent IN ({marks}) "
-                   "ORDER BY priority ASC, id ASC LIMIT 1")
-            params = tuple(agents)
-        else:
-            sql = ("SELECT * FROM jobs WHERE status='pending' "
-                   "ORDER BY priority ASC, id ASC LIMIT 1")
-            params = ()
-        rows = self.db.query(sql, params)
-        if not rows:
-            return None
-        job = rows[0]
-        self.db.execute(
-            "UPDATE jobs SET status='running', started_at=datetime('now'), "
-            "attempts=attempts+1 WHERE id=? AND status='pending'",
-            (job["id"],),
-        )
-        # Verificar que la tomamos realmente (evita doble consumo)
-        fresh = self.db.query_one("SELECT * FROM jobs WHERE id=?", (job["id"],))
-        if not fresh or fresh["status"] != "running":
-            return None
-        fresh["payload"] = json.loads(fresh["payload"])
-        return fresh
+        """Toma la próxima tarea pending de forma ATÓMICA (seguro con 2 hilos)."""
+        for _ in range(4):
+            if agents:
+                marks = ",".join("?" * len(agents))
+                sql = (f"SELECT id FROM jobs WHERE status='pending' AND agent IN ({marks}) "
+                       "ORDER BY priority ASC, id ASC LIMIT 1")
+                params = tuple(agents)
+            else:
+                sql = "SELECT id FROM jobs WHERE status='pending' ORDER BY priority ASC, id ASC LIMIT 1"
+                params = ()
+            rows = self.db.query(sql, params)
+            if not rows:
+                return None
+            job_id = rows[0]["id"]
+            cur = self.db.execute(
+                "UPDATE jobs SET status='running', started_at=datetime('now'), attempts=attempts+1 "
+                "WHERE id=? AND status='pending'",
+                (job_id,),
+            )
+            if cur.rowcount == 1:
+                row = self.db.query_one("SELECT * FROM jobs WHERE id=?", (job_id,))
+                row["payload"] = json.loads(row["payload"])
+                return row
+            # otro trabajador ganó el UPDATE — reintentar con la siguiente tarea
+        return None
+
+    def requeue_stale_running(self):
+        """Tras un corte/apagón, las tareas quedaron 'running': vuelven a 'pending'."""
+        cur = self.db.execute("UPDATE jobs SET status='pending' WHERE status='running'")
+        return cur.rowcount
 
     def complete(self, job_id, result=None):
         self.db.execute(

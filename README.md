@@ -4,85 +4,113 @@
 reales, evalúa rentabilidad, prepara propuestas comerciales (ES/PT/EN),
 produce entregables, controla calidad, entrega y contabiliza cobros.
 
-**Meta: USD 2.000 / mes** · Presupuesto inicial: **USD 0** · 11 agentes · macOS Catalina
+**Meta: USD 2.000 / mes** · Presupuesto inicial: **USD 0** · 14 agentes · macOS Catalina (Intel)
 
 > Ningún agente puede retirar ni transferir fondos. Ninguna propuesta se envía
 > sin tu aprobación. Ningún ingreso cuenta como cobrado hasta verificarlo.
+> El progreso hacia la meta usa SOLO dinero real verificado (el sandbox se muestra aparte).
 
 ## Inicio rápido
 
 ```bash
-# 1) Instalar (macOS 10.15 Intel)
-./scripts/instalar.command        # instala en ~/WORKER + launchd
+# 1) Instalar (macOS 10.15 Intel) — un solo comando, sin pasos técnicos
+./scripts/instalar.command        # instala en ~/WORKER + launchd + diagnóstico
 
-# 2) Conectar la IA (FreeLLMAPI local, modelos gratuitos)
-./scripts/conectar.command        # pega tu API key — se guarda en config.local.json
+# 2) (Opcional) Conectar la IA — FreeLLMAPI local o FCC, modelos gratuitos autodetectados
+./scripts/conectar.command
 
-# 3) Arrancar
-./scripts/iniciar.command         # segundo plano vía launchd (com.worker.agent)
+# 3) (Opcional) Configurar cobros sandbox o producción
+./scripts/pagos.command           # Stripe / Mercado Pago / PayPal
 
-# 4) Abrir el panel
-open http://127.0.0.1:8000        # o python3 server.py
+# 4) Abrir el panel (opcional — el sistema funciona sin navegador)
+open http://127.0.0.1:8000
 ```
 
-Sin Mac todavía: `python3 agent.py` ejecuta un ciclo; `python3 server.py` abre el panel.
+Sin Mac todavía: `python3 agent.py` ejecuta un ciclo; `python3 agent.py serve --port 8000` abre el panel.
 
-## Los 11 agentes
+## Los 14 agentes
 
 | Agente | Rol |
 |---|---|
-| CEO | Dirección estratégica: lee el estado y prioriza |
+| CEO | Dirección estratégica: lee el estado y prioriza (encola HUNTER si no hay leads; MAILER en cada ciclo) |
 | SCOUT | Búsqueda permanente en fuentes reales (Remote OK, Remotive, Arbeitnow, We Work Remotely + plataformas autorizadas) |
 | ANALYST | Score de rentabilidad 0–100 y viabilidad |
 | SALES | Propuestas ES/PT/EN vía IA (o plantilla marcada); aprobación humana siempre |
+| HUNTER | Búsqueda directa de negocios con presencia digital débil (OSM/Overpass, con atribución) |
+| MAILER | Email comercial 1:1 (ES/PT/EN), dry-run por defecto, tope diario, supresiones, lectura de respuestas (IMAP) |
+| NEGOTIATOR | Respuestas comerciales con piso de precio del catálogo y aprobación humana bajo el piso |
 | BUILDER | Entregas reales: artículos, descripciones, emails, limpieza de CSV, investigación, calendarios |
 | CREATIVE | Copies, guiones de video, calendarios de contenido |
 | QA | Control de calidad antes de entregar |
-| DELIVERY | Registro de entregas y seguimiento de contratos |
-| FINANCE | Cobros y libro mayor USD/BRL/ARS; progreso hacia la meta |
+| DELIVERY | Entrega efectiva: archivo validado + link privado `/deliver/<token>` o método configurado; registro en `deliveries` |
+| FINANCE | Cobros y libro mayor USD/BRL/ARS; separa real verificado / pendiente / sandbox |
 | SUPPORT | Atención al cliente (borradores, nunca envío automático) |
-| GUARDIAN | Seguridad: emergencia, permisos, presupuesto, cumplimiento |
+| GUARDIAN | Seguridad: emergencia, permisos, presupuesto, contratos sobre límite, cumplimiento |
+
+## Venta directa y portal público
+
+- **`/portal`** — catálogo de servicios con precio fijo (5 artículos SEO USD 190,
+  30 descripciones USD 120, secuencia de 3 emails USD 110, pack de ventas
+  USD 150, limpieza CSV USD 90, chatbot FAQ USD 250, calendario de contenidos
+  USD 140). El cliente elige, deja sus datos y el pedido queda `pending_payment`.
+- **Anticipo 50 %** → webhook verificado activa producción; **saldo contra
+  entrega** → webhook verificado marca `completed`; link privado para el
+  entregable; reconciliación pedido↔ledger en vivo.
+- **HUNTER** genera leads reales (OpenStreetMap/Overpass) con evidencia pública;
+  nada inventado, nada de scraping de datos personales.
+- **MAILER** (opcional, apagado por defecto): outreach honesto 1:1 con opt-out.
 
 ## Fuentes de búsqueda (reales, sin datos fabricados)
 
 - **Remote OK** — API pública · **Remotive** — API pública · **Arbeitnow** — API pública · **We Work Remotely** — RSS público
+- **OpenStreetMap Overpass** — HUNTER (negocios a contactar; con atribución)
 - **Freelancer.com / Upwork** — API oficial con TUS credenciales (apagados por defecto)
 - **Workana** — sin API pública: buscás vos en workana.com, WORKER arma la propuesta (no raspa: ToS)
 - Oportunidades caídas se detectan (HEAD/GET); duplicados eliminados por fuente y por título
 - Cada oportunidad guarda URL original, fecha, presupuesto y evidencia
 
-## Cobros reales
+## Cobros reales (circuito completo)
 
-Mercado Pago (Pix) · Stripe · PayPal — en sandbox por defecto. Webhooks con
-firma verificada, cobros sin duplicados (`external_id UNIQUE`), comisiones
-separadas, libro mayor con cotización real (Frankfurter/ECB) y fecha/fuente.
+Mercado Pago (Pix) · Stripe · PayPal — en sandbox por defecto. **Checkout Session
+con `client_reference_id = W-…`** / Pix con `external_reference` para conciliar
+pedido↔cobro. Webhooks con firma verificada, sin duplicados (`external_id UNIQUE`),
+comisiones separadas, libro mayor con cotización real (Frankfurter/ECB).
 Instrucciones en [docs/PAGOS.md](docs/PAGOS.md). Ningún agente retira fondos.
 
 ## Panel de control
 
-http://127.0.0.1:8000 — agentes activos, estado de la IA, oportunidades,
-fuentes consultadas y errores, propuestas, clientes, contratos, entregas,
-pagos pendientes verificados/no verificados, costos, progreso hacia USD 2.000,
-registro de actividad y autorizaciones pendientes. **Botón de parada de emergencia.**
+http://127.0.0.1:8000 — agentes activos, estado de la IA, oportunidades, fuentes
+y errores, propuestas, clientes, contratos, pedidos del portal y conciliación,
+entregas con link privado, captación directa (HUNTER), pagos verificados /
+pendientes / sandbox, progreso hacia USD 2.000, actividad y autorizaciones.
+**Botón de parada de emergencia.** El panel es opcional: el motor corre sin navegador.
 
 ## Comandos
 
 ```bash
 python3 agent.py            # un ciclo completo
 python3 agent.py daemon     # demonio persistente (Ctrl+C para salir)
+python3 agent.py status     # estado e IA
+python3 agent.py serve      # panel (puerto 8000)
 python3 -m worker.cli diagnose   # diagnóstico IA + cotizaciones + guardas
 python3 -m worker.cli search     # solo búsqueda
-python3 -m worker.cli status     # progreso
-python3 -m worker.cli agents     # lista los 11 agentes
+python3 -m worker.cli status     # progreso (dinero real verificado)
+python3 -m worker.cli agents     # lista los 14 agentes
 python3 -m worker.cli emergency stop|release
-python3 -m pytest tests/ -q      # 32 pruebas automatizadas
+python3 -m pytest tests/ -q      # 43 pruebas automatizadas
 ```
+
+## Persistencia y arranque
+
+- launchd `com.worker.agent`: arranca con la sesión, se reinicia si cae (`KeepAlive`), prioridad de E/S baja, nice 10, opcional `caffeinate -i` (`prevent_sleep_while_working`).
+- Cola y memoria en SQLite (WAL): sobreviven a reinicios; tareas huérfanas en `running` se reencolan al arrancar.
+- Pidfile anti-duplicados; actualizar (`actualizar.command`) respalda y conserva `data/` y `config.local.json`.
 
 ## Estructura
 
 ```
-worker/            paquete principal (agentes, motor, cobros, seguridad, IA)
-dashboard/         panel de control (sin frameworks; stdlib)
+worker/            paquete principal (agentes, motor, cobros, seguridad, IA, pedidos)
+dashboard/         panel + portal público (sin frameworks; stdlib)
 scripts/           .command para macOS Catalina (instalar/iniciar/detener/...)
 installer/         construcción del ZIP descargable
 docs/              arquitectura, instalación, pagos, seguridad, LIMITACIONES
@@ -99,19 +127,19 @@ data/              runtime (SQLite, entregables) — no se versiona
 - [docs/LIMITACIONES.md](docs/LIMITACIONES.md) — **qué falta y qué no está verificado**
 - [CHANGELOG.md](CHANGELOG.md) — historial
 
-## Aceptación del v1.0.0
+## Aceptación de la v1.1.0
 
 | Criterio | Estado |
 |---|---|
-| Conexión IA autenticada con modelo real | ⚠️ Verificada contra simulador local; **falta tu FreeLLMAPI real** (`conectar.command`) |
-| Búsqueda real de oportunidades | ⚠️ Código real con manejo honesto de errores; en este entorno la red saliente está restringida — **verificá en tu Mac** |
-| Propuestas por IA | ✅ Lógica probada; con tu IA real o plantillas marcadas |
-| Ejecución autónoma persistente | ✅ `run_forever` + launchd |
-| Entregables funcionales | ✅ Generados y revisados por QA del sistema |
-| Flujo comercial completo en pruebas | ✅ Ciclo buscar→proponer→aceptar→contrato (test) |
+| Conexión IA autenticada con modelo real | ⚠️ Verificada contra simulador local (FreeLLMAPI y fallback FCC); **falta tu instancia real** (`conectar.command`) |
+| Búsqueda real de oportunidades | ⚠️ Código real con manejo honesto de errores; red saliente restringida aquí — **verificá en tu Mac** |
+| Venta directa (HUNTER/OSM) y portal | ✅ Código + API + panel verificados en este entorno (resultados en vivo requieren tu red) |
+| Circuito anticipo→saldo→entrega | ✅ Verificado en sandbox manual vía API (sin proveedor configurado: comportamiento honesto) |
+| Entregas efectivas con link privado | ✅ Verificado (archivo validado, token 404 inválido, anti-traversal) |
 | Cobros en sandbox | ⚠️ Firmas verificadas por tests; **falta transacción sandbox real tuya** |
-| Instalador funcional | ⚠️ Sintaxis verificada; **falta correrlo en Catalina real** |
-| Código en GitHub | ✅ Rama `arena/4309255d-worker` + PR |
+| Propuestas por IA | ✅ Lógica probada; con tu IA real o plantillas marcadas |
+| Ejecución autónoma persistente | ✅ `daemon` + crash recovery + launchd (launchd **no probado en Catalina real**) |
+| Instalador `instalar.command` | ⚠️ Sintaxis verificada; **falta correrlo en Catalina real** |
 | Limitaciones documentadas | ✅ [docs/LIMITACIONES.md](docs/LIMITACIONES.md) |
 
 La primera venta real es un hito comercial independiente y no está garantizada.

@@ -10,6 +10,10 @@ data/deliverables/*
 data/EMERGENCY_STOP
 data/.cache_rates.json
 data/worker.log
+data/.heartbeat
+data/.worker.pid
+data/worker-install.log
+data/backups/
 # Secretos
 .env
 *.secret

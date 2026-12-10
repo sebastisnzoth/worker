@@ -95,6 +95,50 @@ def stripe_create_payment_link(config, amount_usd, description, success_url=None
         raise PaymentError(f"Stripe HTTP {e.code}: {e.read().decode('utf-8', errors='replace')[:300]}")
 
 
+def stripe_create_checkout_session(config, amount_usd, description, client_reference_id=None,
+                                   success_url=None, kind="deposit"):
+    """Crea una Checkout Session REAL (Stripe). Requiere claves sandbox o de producción."""
+    cfg = _provider_cfg(config, "stripe")
+    if not provider_enabled(config, "stripe"):
+        raise PermissionDenied("Stripe deshabilitado. Activá payments.stripe en config.local.json.")
+    if not cfg.get("secret_key"):
+        raise PaymentError("Falta payments.stripe.secret_key (sk_test_... para sandbox)")
+    import urllib.parse
+    fields = {
+        "mode": "payment",
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": str(int(round(amount_usd * 100))),
+        "line_items[0][price_data][product_data][name]": description[:120],
+        "line_items[0][quantity]": "1",
+        "payment_intent_data[metadata][kind]": kind,
+        "metadata[kind]": kind,
+    }
+    if client_reference_id:
+        fields["client_reference_id"] = client_reference_id
+        fields["metadata[order_public_id]"] = client_reference_id
+    if success_url:
+        fields["success_url"] = success_url + "?session_id={CHECKOUT_SESSION_ID}"
+        fields["cancel_url"] = success_url
+    req = urllib.request.Request("https://api.stripe.com/v1/checkout/sessions",
+                                 data=urllib.parse.urlencode(fields).encode(), method="POST")
+    req.add_header("Authorization", f"Bearer {cfg['secret_key']}")
+    req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise PaymentError(f"Stripe HTTP {e.code}: {e.read().decode('utf-8', errors='replace')[:300]}")
+
+
+def stripe_is_sandbox(config):
+    cfg = _provider_cfg(config, "stripe")
+    return bool(cfg.get("sandbox", True)) and str(cfg.get("secret_key", "")).startswith("sk_test")
+
+
+def mercadopago_is_sandbox(config):
+    cfg = _provider_cfg(config, "mercadopago")
+    return bool(cfg.get("sandbox", True))
+
 # ------------------------------------------------------------ Mercado Pago (Pix)
 def mercadopago_verify_webhook(query_params: dict, x_signature: str, x_request_id: str,
                                webhook_secret: str) -> bool:
@@ -112,7 +156,7 @@ def mercadopago_verify_webhook(query_params: dict, x_signature: str, x_request_i
     return hmac.compare_digest(expected, v1)
 
 
-def mercadopago_create_pix(config, amount_brl, description, payer_email=None):
+def mercadopago_create_pix(config, amount_brl, description, payer_email=None, external_reference=None):
     cfg = _provider_cfg(config, "mercadopago")
     if not provider_enabled(config, "mercadopago"):
         raise PermissionDenied("Mercado Pago deshabilitado. Activá payments.mercadopago en config.local.json.")
@@ -124,6 +168,8 @@ def mercadopago_create_pix(config, amount_brl, description, payer_email=None):
         "payment_method_id": "pix",
         "payer": {"email": payer_email or "comprador@example.com"},
     }
+    if external_reference:
+        body["external_reference"] = str(external_reference)
     status, data = _http_json("https://api.mercadopago.com/v1/payments", method="POST",
                               headers={"Authorization": f"Bearer {cfg['access_token']}",
                                        "X-Idempotency-Key": f"worker-{int(time.time()*1000)}"},
@@ -168,7 +214,7 @@ def paypal_create_order(config, amount_usd, description):
 
 # --------------------------------------------------- libro mayor / duplicados
 def record_income(db, provider, external_id, amount_usd, *, fee_usd=0.0,
-                  platform=None, description="", verified=True):
+                  platform=None, description="", verified=True, sandbox=False):
     """Registra un ingreso UNA sola vez (external_id UNIQUE)."""
     existing = db.query_one("SELECT id FROM ledger WHERE external_id=?", (external_id,))
     if existing:
@@ -177,11 +223,11 @@ def record_income(db, provider, external_id, amount_usd, *, fee_usd=0.0,
     rates = get_rates()
     db.execute(
         "INSERT INTO ledger(kind, amount_usd, amount_brl, amount_ars, currency_rate_brl, "
-        "currency_rate_ars, rate_source, platform, description, external_id, verified) "
-        "VALUES ('income',?,?,?,?,?,?,?,?,?,?)",
+        "currency_rate_ars, rate_source, platform, description, external_id, verified, sandbox) "
+        "VALUES ('income',?,?,?,?,?,?,?,?,?,?,?)",
         (amount_usd, round(amount_usd * rates["BRL"], 2), round(amount_usd * rates["ARS"], 2),
          rates["BRL"], rates["ARS"], rates.get("source"), platform or provider,
-         description, external_id, 1 if verified else 0))
+         description, external_id, 1 if verified else 0, 1 if sandbox else 0))
     if fee_usd and fee_usd > 0:
         db.execute(
             "INSERT INTO ledger(kind, amount_usd, platform, description, external_id, verified) "

@@ -32,10 +32,16 @@ finally:
     s.close()
 PY
 echo ""
-echo "== 6) launchd =="
+echo "== 6) Heartbeat (última corrida del motor) =="
+[ -f data/.heartbeat ] && echo "  último ciclo OK: $(cat data/.heartbeat)" || echo "  aún no hay heartbeat (primera corrida pendiente)"
+echo ""
+echo "== 6b) Últimas líneas de error =="
+tail -n 15 data/worker.log 2>/dev/null || echo "  sin log todavía"
+echo ""
+echo "== 7) launchd =="
 launchctl list 2>/dev/null | grep -i worker || echo "  com.worker.agent no cargado"
 echo ""
-echo "== 7) Disco y datos =="
+echo "== 8) Disco y datos =="
 df -h "$HOME" | tail -n 1
 du -sh data 2>/dev/null || echo "  data/ vacía (primer arranque)"
 echo ""

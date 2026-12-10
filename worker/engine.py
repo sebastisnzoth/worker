@@ -28,6 +28,9 @@ class Engine:
         self.guard = Guard(self.config, self.db)
         self.llm = FreeLLMClient(self.config, db=self.db, guard=self.guard)
         self.queue = JobQueue(self.db)
+        stale = self.queue.requeue_stale_running()
+        if stale:
+            self.db.activity("ENGINE", f"Recuperadas {stale} tareas interrumpidas tras corte", "warn")
         self.agents = {name: cls(self.db, self.memory, self.llm, self.guard, self.config)
                        for name, cls in REGISTRY.items()}
 
@@ -60,6 +63,13 @@ class Engine:
         # 4) FINANCE: snapshot de ingresos al final del ciclo
         result["finance"] = self.agents["FINANCE"].run()
         result["duration_seconds"] = round(time.time() - started, 2)
+        try:
+            hb = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "data", ".heartbeat")
+            with open(hb, "w") as f:
+                f.write(time.strftime("%Y-%m-%dT%H:%M:%S"))
+        except Exception:
+            pass
         self.memory.remember("engine", "last_cycle", {
             "at": result["started_at"],
             "duration_seconds": result["duration_seconds"],
@@ -69,24 +79,50 @@ class Engine:
 
     def run_forever(self, max_cycles=None):
         sleep_s = int(self.config.get("cycle_sleep_seconds", 300))
+        pidfile = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "data", ".worker.pid")
+        # Evitar instancias duplicadas
+        try:
+            if os.path.exists(pidfile):
+                with open(pidfile) as f:
+                    old_pid = int((f.read() or "0").strip() or "0")
+                if old_pid > 0:
+                    try:
+                        os.kill(old_pid, 0)
+                        self.db.activity("ENGINE", f"Ya hay un WORKER corriendo (pid {old_pid}); esta instancia no arranca", "warn")
+                        return 0
+                    except OSError:
+                        pass  # proceso muerto; pisamos el pidfile
+            os.makedirs(os.path.dirname(pidfile), exist_ok=True)
+            with open(pidfile, "w") as f:
+                f.write(str(os.getpid()))
+        except Exception as e:
+            self.db.activity("ENGINE", f"No se pudo gestionar pidfile: {e}", "warn")
         cycles = 0
-        self.db.activity("ENGINE", f"WORKER iniciado (ciclo cada {sleep_s}s)", "success")
-        while True:
+        self.db.activity("ENGINE", f"WORKER iniciado (ciclo cada {sleep_s}s, concurrencia {self.config.get('max_concurrent_agents', 2)})", "success")
+        try:
+            while True:
+                try:
+                    if self.guard.emergency_active():
+                        self.db.activity("ENGINE", "Parada de emergencia detectada; WORKER detenido", "warn")
+                        break
+                    self.run_cycle()
+                    cycles += 1
+                    if max_cycles and cycles >= max_cycles:
+                        break
+                    time.sleep(sleep_s)
+                except EmergencyStop:
+                    self.db.activity("ENGINE", "Parada de emergencia — ejecución abortada", "warn")
+                    break
+                except Exception as e:
+                    self.db.activity("ENGINE", f"Error de ciclo: {e}", "error")
+                    time.sleep(min(60, sleep_s))
+        finally:
             try:
-                if self.guard.emergency_active():
-                    self.db.activity("ENGINE", "Parada de emergencia detectada; WORKER detenido", "warn")
-                    break
-                self.run_cycle()
-                cycles += 1
-                if max_cycles and cycles >= max_cycles:
-                    break
-                time.sleep(sleep_s)
-            except EmergencyStop:
-                self.db.activity("ENGINE", "Parada de emergencia — ejecución abortada", "warn")
-                break
-            except Exception as e:
-                self.db.activity("ENGINE", f"Error de ciclo: {e}", "error")
-                time.sleep(min(60, sleep_s))
+                if os.path.exists(pidfile):
+                    os.remove(pidfile)
+            except Exception:
+                pass
         return cycles
 
     def enqueue_build(self, deliverable, topic=None, **kwargs):
@@ -99,34 +135,46 @@ class Engine:
         False solo si no había nada que hacer en esta pasada."""
         if not getattr(self, "_drain_enabled", True):
             return False
-        processed = 0
-        while processed < limit:
+        max_workers = max(1, int(self.config.get("max_concurrent_agents", 2)))
+        jobs = []
+        while len(jobs) < limit:
             job = self.queue.dequeue()
             if not job:
                 break
+            jobs.append(job)
+        if not jobs:
+            return False
+
+        def work(job):
             agent = self.agents.get(job["agent"])
             if agent is None:
                 self.queue.fail(job["id"], f"agente desconocido {job['agent']}")
-                continue
+                return {"agent": job["agent"], "task": job["kind"], "error": "agente desconocido"}
             try:
                 payload = job["payload"] if isinstance(job["payload"], dict) else {}
                 output = agent.run(payload)
                 self.queue.complete(job["id"], output if isinstance(output, dict) else {"result": str(output)})
-                result["steps"].append({"agent": agent.name, "task": job["kind"], "output": output})
+                return {"agent": agent.name, "task": job["kind"], "output": output}
             except EmergencyStop:
                 self.queue.fail(job["id"], "parada de emergencia")
                 raise
             except BudgetExceeded as e:
                 self.queue.fail(job["id"], str(e))
-                result["steps"].append({"agent": agent.name, "task": job["kind"], "error": str(e)})
+                return {"agent": agent.name, "task": job["kind"], "error": str(e)}
             except Exception as e:
                 self.queue.fail(job["id"], str(e))
                 self.db.activity(agent.name, f"tarea {job['kind']} falló: {e}", "error")
-                result["steps"].append({"agent": agent.name, "task": job["kind"],
-                                        "error": str(e),
-                                        "trace": traceback.format_exc()[-400:]})
-            processed += 1
-        result["tasks_processed"] = result.get("tasks_processed", 0) + processed
+                return {"agent": agent.name, "task": job["kind"], "error": str(e),
+                        "trace": traceback.format_exc()[-400:]}
+
+        if max_workers == 1 or len(jobs) == 1:
+            for job in jobs:
+                result["steps"].append(work(job))
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                result["steps"].extend(pool.map(work, jobs))
+        result["tasks_processed"] = result.get("tasks_processed", 0) + len(jobs)
         return True
 
     # ----------------------------------------------------- utilidades

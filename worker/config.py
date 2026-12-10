@@ -31,6 +31,26 @@ DEFAULTS = {
         "timeout_seconds": 60,
         "max_consumption_per_cycle": 15,
     },
+    "fcc": {
+        "enabled": False,            # proveedor alternativo compatible OpenAI
+        "base_url": "http://127.0.0.1:3002/v1",
+        "api_key": "",
+        "preferred_models": [],
+        "timeout_seconds": 60,
+    },
+    "max_concurrent_agents": 2,      # concurrencia inicial baja (Catalina/RAM)
+    "prevent_sleep_while_working": False,  # opt-in: caffeinate durante el demonio
+    "lead_area": "Florianópolis",    # área para captación directa (OSM)
+    "email": {
+        "enabled": False,            # nada se envía hasta activarlo y aprobar
+        "smtp_host": "", "smtp_port": 465, "smtp_user": "", "smtp_password": "",
+        "imap_host": "", "imap_port": 993,
+        "from_name": "WORKER", "daily_cap": 10, "auto_send": False,
+    },
+    "negotiation": {
+        "auto_reply": False,         # las respuestas requieren tu aprobación por defecto
+        "min_reply_delay_seconds": 60,
+    },
     "payments": {
         "currency_accounts": ["USD", "BRL", "ARS"],
         "providers_enabled": [],      # se habilitan al conectar sandbox/producción

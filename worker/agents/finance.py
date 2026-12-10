@@ -24,7 +24,17 @@ class FinanceAgent(Agent):
             "SELECT COALESCE(SUM(amount_usd),0) s FROM ledger WHERE kind='expense'")
         rates = get_rates()
         gross = float(inc["s"])
+        real = self.db.query_one(
+            "SELECT COALESCE(SUM(amount_usd),0) s, COUNT(*) n FROM ledger "
+            "WHERE kind='income' AND verified=1 AND COALESCE(sandbox,0)=0")
+        pending = self.db.query_one(
+            "SELECT COALESCE(SUM(amount_usd),0) s, COUNT(*) n FROM ledger "
+            "WHERE kind='income' AND verified=0")
+        sandbox = self.db.query_one(
+            "SELECT COALESCE(SUM(amount_usd),0) s, COUNT(*) n FROM ledger "
+            "WHERE kind='income' AND verified=1 AND COALESCE(sandbox,0)=1")
         net = gross - float(fees["s"] or 0) - float(exp["s"] or 0)
+        real_usd = float(real["s"])
         return {
             "goal_usd": goal,
             "income_usd": round(gross, 2),
@@ -34,8 +44,14 @@ class FinanceAgent(Agent):
             "fees_usd": round(float(fees["s"] or 0), 2),
             "expenses_usd": round(float(exp["s"] or 0), 2),
             "net_usd": round(net, 2),
-            "progress_pct": round(min(100.0, gross / goal * 100) if goal else 0.0, 1),
-            "remaining_usd": round(max(0.0, goal - gross), 2),
+            "real_collected_usd": round(real_usd, 2),
+            "real_collected_count": real["n"],
+            "pending_usd": round(float(pending["s"]), 2),
+            "pending_count": pending["n"],
+            "sandbox_usd": round(float(sandbox["s"]), 2),
+            "sandbox_count": sandbox["n"],
+            "progress_pct": round(min(100.0, real_usd / goal * 100) if goal else 0.0, 1),
+            "remaining_usd": round(max(0.0, goal - real_usd), 2),
             "income_brl": round(gross * rates["BRL"], 2),
             "income_ars": round(gross * rates["ARS"], 2),
             "rates": {k: rates[k] for k in ("BRL", "ARS", "date", "source", "verified")},

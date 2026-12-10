@@ -138,6 +138,86 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     calls INTEGER DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ===== FASE 2 =====
+CREATE TABLE IF NOT EXISTS leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,               -- osm | manual
+    ref TEXT UNIQUE,                    -- osm element id / ref externo
+    name TEXT NOT NULL,
+    category TEXT,
+    phone TEXT,
+    website TEXT,
+    address TEXT,
+    city TEXT,
+    lat REAL, lon REAL,
+    evidence TEXT,                      -- URL verificable
+    digital_need TEXT,                  -- p.ej. 'sin_sitio_web'
+    status TEXT NOT NULL DEFAULT 'new', -- new|contacted|replied|qualified|won|lost|suppressed
+    found_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS outreach_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lead_id INTEGER,
+    channel TEXT NOT NULL DEFAULT 'email',
+    to_ref TEXT,
+    subject TEXT,
+    body_hash TEXT,
+    status TEXT NOT NULL,               -- dry_run|sent|failed|bounced|replied
+    detail TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS suppressions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE NOT NULL,
+    reason TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    public_id TEXT UNIQUE NOT NULL,     -- id público para el portal (W-XXXX)
+    service_key TEXT NOT NULL,
+    title TEXT,
+    client_name TEXT,
+    client_email TEXT,
+    lang TEXT DEFAULT 'es',
+    notes TEXT,
+    amount_usd REAL NOT NULL,
+    currency TEXT DEFAULT 'USD',
+    deposit_pct REAL NOT NULL DEFAULT 0.5,
+    status TEXT NOT NULL DEFAULT 'pending_payment',
+      -- pending_payment|deposit_paid|in_production|awaiting_balance|completed|delivered|cancelled
+    deposit_external_id TEXT,
+    balance_external_id TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    paid_at TEXT,
+    balance_paid_at TEXT,
+    delivered_at TEXT
+);
+CREATE TABLE IF NOT EXISTS negotiations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER,
+    opportunity_id INTEGER,
+    lang TEXT,
+    incoming TEXT,
+    draft TEXT,
+    decision TEXT,                      -- within_policy|below_floor|above_ceiling|needs_human
+    status TEXT NOT NULL DEFAULT 'pending_approval',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY(order_id) REFERENCES orders(id)
+);
+CREATE TABLE IF NOT EXISTS deliveries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER,
+    order_id INTEGER,
+    method TEXT NOT NULL,               -- private_link|email|platform|manual
+    token TEXT UNIQUE,
+    path TEXT,
+    note TEXT,
+    delivered_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
 """
 
 
@@ -154,7 +234,18 @@ class Database:
 
     def connect(self):
         conn = getattr(_local, "conn", None)
-        if conn is None or getattr(_local, "path", None) != self.path:
+        stale = False
+        if conn is not None and getattr(_local, "path", None) == self.path:
+            try:
+                conn.execute("SELECT 1")
+            except sqlite3.OperationalError:
+                stale = True
+        if conn is None or getattr(_local, "path", None) != self.path or stale:
+            try:
+                if conn is not None:
+                    conn.close()
+            except Exception:
+                pass
             conn = sqlite3.connect(self.path, timeout=30)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA journal_mode=WAL")
@@ -166,7 +257,17 @@ class Database:
     def _init(self):
         conn = self.connect()
         conn.executescript(SCHEMA)
+        # Migraciones idempotentes
+        self._add_column_if_missing("ledger", "sandbox", "INTEGER NOT NULL DEFAULT 0")
+        self._add_column_if_missing("opportunities", "type", "TEXT")      # freelance_project|employment|direct_lead
+        self._add_column_if_missing("contracts", "order_id", "INTEGER")
         conn.commit()
+
+    def _add_column_if_missing(self, table, column, ddl):
+        cols = [r[1] for r in self.connect().execute(f"PRAGMA table_info({table})").fetchall()]
+        if column not in cols:
+            self.connect().execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            self.connect().commit()
 
     def execute(self, sql, params=()):
         conn = self.connect()

@@ -91,6 +91,11 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
   <div class="card s3"><div class="label">Contratos activos</div><div class="big" id="kContracts">0</div><div class="small">Clientes: <span id="kClients">0</span> · Entregados: <span id="kDelivered">0</span></div></div>
   <div class="card s3"><div class="label">Autorizaciones pendientes</div><div class="big" id="kAuth">0</div><div class="small">Las propuestas y acciones sensibles esperan tu aprobación</div></div>
 </div>
+<div class="grid">
+  <div class="card s4" style="border-color:#14532d"><div class="label">💰 Cobrado REAL (verificado)</div><div class="big" id="kReal">USD 0</div><div class="small" id="kRealSub">0 cobros — objetivo con dinero real</div></div>
+  <div class="card s4" style="border-color:#78350f"><div class="label">⏳ Pendiente de verificar</div><div class="big" id="kPending">USD 0</div><div class="small" id="kPendingSub">0 movimientos sin confirmar</div></div>
+  <div class="card s4" style="border-color:#0c4a6e"><div class="label">🧪 Sandbox (pruebas, NO dinero)</div><div class="big" id="kSandbox">USD 0</div><div class="small" id="kSandboxSub">0 transacciones de prueba</div></div>
+</div>
 
 <div class="grid">
 
@@ -160,6 +165,24 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
     <div class="empty" id="deliverablesEmpty">Sin entregables todavía.</div>
   </div>
 
+  <!-- Captación directa y pedidos del portal -->
+  <div class="card s4">
+    <div class="section-head"><div><h2>Captación directa (HUNTER)</h2><div class="small">Negocios sin sitio web vía OpenStreetMap — evidencia verificable</div></div><button class="btn btn-sm btn-primary" id="hunterBtn">Buscar</button></div>
+    <div class="scroll" id="leadsList"></div>
+    <div class="empty" id="leadsEmpty">Sin leads todavía. Tocá “Buscar” — HUNTER consulta Overpass API.</div>
+  </div>
+  <div class="card s4">
+    <div class="section-head"><div><h2>Pedidos del portal</h2><div class="small"><a href="/portal" target="_blank" rel="noopener">Ver portal público ↗</a> · conciliación con el libro mayor</div></div></div>
+    <div class="scroll" id="ordersList"></div>
+    <div class="small" id="reconLine" style="margin-top:8px"></div>
+    <div class="empty" id="ordersEmpty">Sin pedidos todavía. Compartí /portal en tu perfil o bio.</div>
+  </div>
+  <div class="card s4">
+    <div class="section-head"><div><h2>Entregas efectivas</h2><div class="small">Enlaces privados /deliver/&lt;token&gt; — evidencia de entrega</div></div></div>
+    <div class="scroll" id="deliveriesList"></div>
+    <div class="empty" id="deliveriesEmpty">Sin entregas registradas.</div>
+  </div>
+
   <!-- Autorizaciones pendientes -->
   <div class="card s6">
     <div class="section-head"><div><h2>Autorizaciones pendientes</h2><div class="small">Operaciones sensibles que esperan tu decisión</div></div></div>
@@ -176,7 +199,7 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
 </div>
 
 <div class="small" style="margin-top:22px;line-height:1.7;border-top:1px solid var(--line);padding-top:12px">
-  <b>WORKER v1.0.0</b> — Ningún agente puede retirar ni transferir fondos. Ninguna propuesta se envía sin tu aprobación.
+  <b>WORKER v1.1.0</b> — Ningún agente puede retirar ni transferir fondos. Ninguna propuesta se envía sin tu aprobación.
   Ningún ingreso se cuenta como cobrado hasta estar verificado. Presupuesto inicial: <b>USD 0</b>.
   Las cotizaciones y los trabajos encontrados dependen de fuentes externas y de tu conexión a Internet.
   Limitaciones actuales documentadas en <code>docs/LIMITACIONES.md</code>.
@@ -209,12 +232,18 @@ async function load(){
   const f = s.finance || {};
   $('kPct').textContent = (f.progress_pct ?? 0) + '%';
   $('kBar').style.width = (f.progress_pct ?? 0) + '%';
-  $('kRemain').textContent = 'Faltan ' + fmtUsd(f.remaining_usd ?? 2000);
+  $('kRemain').textContent = 'Faltan ' + fmtUsd(f.remaining_usd ?? 2000) + ' en cobros REALES verificados';
   $('kUsd').textContent = fmtUsd(f.income_usd);
   $('kVerify').textContent = 'Verificados: ' + fmtUsd(f.verified_income_usd) + ' (' + (f.verified_count||0) + ' cobros · ' + (f.unverified_count||0) + ' sin verificar)';
   $('kFx').textContent = fmtBrl(f.income_brl) + ' · ' + fmtArs(f.income_ars);
   $('ledgerSummary').innerHTML = 'Comisiones: ' + fmtUsd(f.fees_usd) + ' · Gastos: ' + fmtUsd(f.expenses_usd) + ' · <b>Neto: ' + fmtUsd(f.net_usd) + '</b>';
   $('kAuth').textContent = (s.authorizations||[]).length;
+  $('kReal').textContent = fmtUsd(f.real_collected_usd);
+  $('kRealSub').textContent = (f.real_collected_count||0) + ' cobros verificados (esto mueve la barra de progreso)';
+  $('kPending').textContent = fmtUsd(f.pending_usd);
+  $('kPendingSub').textContent = (f.pending_count||0) + ' movimientos sin confirmar';
+  $('kSandbox').textContent = fmtUsd(f.sandbox_usd);
+  $('kSandboxSub').textContent = (f.sandbox_count||0) + ' transacciones de prueba (no cuentan)';
 
   // IA
   const ai = s.ai || {};
@@ -311,6 +340,39 @@ async function load(){
         <div class="row"><button class="btn btn-sm btn-primary" onclick="decide(${a.id},'approve')">Aprobar</button><button class="btn btn-sm btn-danger" onclick="decide(${a.id},'reject')">Rechazar</button></div></div>
     </div>`).join('');
 
+  // Leads HUNTER
+  const leads = s.leads || [];
+  $('leadsEmpty').style.display = leads.length ? 'none' : 'block';
+  $('leadsList').innerHTML = leads.map(l => `
+    <div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">
+      <div><b>${esc(l.name)}</b> <span class="tag">${esc(l.category||'negocio')}</span></div>
+      <div class="small">${esc(l.address||'')} ${l.phone ? '· ' + esc(l.phone) : ''}</div>
+      <a href="${esc(l.evidence)}" target="_blank" rel="noopener noreferrer" style="font-size:11px">evidencia OSM ↗</a>
+    </div>`).join('');
+
+  // Pedidos del portal
+  const orders = s.orders || [];
+  $('ordersEmpty').style.display = orders.length ? 'none' : 'block';
+  $('ordersList').innerHTML = orders.map(o => `
+    <div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">
+      <div class="row between"><b>${esc(o.public_id)}</b><span class="tag">${esc(o.status)}</span></div>
+      <div class="small">${esc(o.title||'')} · ${fmtUsd(o.amount_usd)} · anticipo ${fmtUsd((o.amount_usd||0)*(o.deposit_pct||0.5))}</div>
+      <div class="small">${esc(o.client_name||'')} ${o.client_email ? '· ' + esc(o.client_email) : ''}</div>
+    </div>`).join('');
+  const rec = s.reconciliation || {};
+  $('reconLine').innerHTML = rec.ledger_income_usd != null
+    ? `Conciliación: libro mayor ${fmtUsd(rec.ledger_income_usd)} vs pedidos completados ${fmtUsd(rec.orders_completed_usd)} — <b>${esc(rec.ledger_vs_orders >= 0 ? 'cuadrado o superávit' : 'revisar')}</b> (dif. ${fmtUsd(Math.abs(rec.ledger_vs_orders||0))})`
+    : '';
+
+  // Entregas efectivas
+  const deliveries = s.deliveries || [];
+  $('deliveriesEmpty').style.display = deliveries.length ? 'none' : 'block';
+  $('deliveriesList').innerHTML = deliveries.map(d => `
+    <div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">
+      <div><b>#${d.id}</b> <span class="tag">${esc(d.method)}</span> <span class="small">${esc(d.note||'')}</span></div>
+      ${d.token ? `<button class="btn btn-sm" onclick="copyLink('/deliver/${esc(d.token)}')">Copiar enlace</button>` : ''}
+    </div>`).join('');
+
   // Actividad
   $('activityList').innerHTML = (s.activity||[]).map(a => `
     <div class="item"><b>${esc(a.agent)}</b> <span class="lvl-${esc(a.level)}">${esc(a.level)}</span> — ${esc(a.message)} <div class="small">${esc(a.created_at)}</div></div>`).join('');
@@ -326,6 +388,11 @@ $('refreshBtn').onclick = load;
 $('diagnoseBtn').onclick = async () => { const d = await api('/api/llm/diagnose'); alert(JSON.stringify(d,null,2)); };
 $('aiConnectBtn').onclick = async () => { const k=$('aiKey').value.trim(); if(!k){toast('Pegá la clave primero');return;} await api('/api/llm/connect','POST',{api_key:k}); $('aiKey').value=''; toast('Clave guardada en config.local.json'); load(); };
 $('addEarningBtn').onclick = async () => { const amount_usd=parseFloat($('amt').value||0); if(amount_usd<=0){toast('Monto inválido');return;} await api('/api/earning','POST',{amount_usd, platform:$('plat').value, description:$('desc').value||'Cobro registrado', verified:$('verified').checked}); $('amt').value=''; $('desc').value=''; toast('Ingreso registrado'); load(); };
+window.copyLink = link => {
+  if (!window.isSecureContext || !navigator.clipboard) { prompt('Enlace privado:', link); return; }
+  navigator.clipboard.writeText(window.location.origin + link).then(() => toast('Enlace privado copiado'));
+};
+$('hunterBtn').onclick = async () => { $('hunterBtn').disabled=true; $('hunterBtn').textContent='Buscando…'; const r = await api('/api/hunter/run','POST'); $('hunterBtn').disabled=false; $('hunterBtn').textContent='Buscar'; toast(r.ok ? ('HUNTER: '+(r.leads_found||0)+' negocios sin web, '+(r.inserted||0)+' nuevos') : ('Error: '+(r.error||r.detail||''))); load(); };
 $('stopBtn').onclick = async () => { if(confirm('¿Activar PARADA DE EMERGENCIA? WORKER dejará de ejecutar acciones.')){ await api('/api/emergency/stop','POST'); toast('Parada de emergencia activada'); load(); } };
 $('releaseBtn').onclick = async () => { await api('/api/emergency/release','POST'); toast('Emergencia liberada'); load(); };
 

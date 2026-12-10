@@ -17,7 +17,9 @@ class CEOAgent(Agent):
             " (SELECT COUNT(*) FROM opportunities WHERE status='scored') scored_opps,"
             " (SELECT COUNT(*) FROM proposals WHERE status='pending_approval') pending_props,"
             " (SELECT COUNT(*) FROM contracts WHERE status='active') active_contracts,"
-            " (SELECT COALESCE(SUM(amount_usd),0) FROM ledger WHERE kind='income' AND verified=1) income_usd"
+            " (SELECT COUNT(*) FROM leads WHERE status='new') new_leads,"
+            " (SELECT COUNT(*) FROM orders WHERE status='pending_payment') pending_orders,"
+            " (SELECT COALESCE(SUM(amount_usd),0) FROM ledger WHERE kind='income' AND verified=1 AND COALESCE(sandbox,0)=0) income_usd"
         )
         goal = float(self.config.get("monthly_goal_usd", 2000))
         progress = round((state["income_usd"] / goal) * 100, 1) if goal else 0.0
@@ -39,6 +41,11 @@ class CEOAgent(Agent):
         if state["scored_opps"] > 0:
             q.enqueue("SALES", "draft_proposals", {}, priority=3)
             enqueued.append("SALES:draft_proposals")
+        if state["new_leads"] == 0 and allow_scout:
+            q.enqueue("HUNTER", "find_local_businesses", {}, priority=6)
+            enqueued.append("HUNTER:find_local_businesses")
+        q.enqueue("MAILER", "check_replies", {}, priority=8)
+        enqueued.append("MAILER:check_replies")
         state["enqueued"] = enqueued
         self.memory.remember("ceo", "last_briefing", decision)
         turn_note = ""

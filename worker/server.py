@@ -5,6 +5,7 @@
 - Webhooks autenticados: /webhooks/stripe  /webhooks/mercadopago
 - Nunca ejecuta operaciones de retiro/transferencia.
 """
+from . import __version__
 import json
 import os
 import re
@@ -20,6 +21,8 @@ from .agents import REGISTRY, AGENT_META
 from .llm import FreeLLMClient
 from .security import Guard, EMERGENCY_FILE
 from . import payments as pay
+from .catalog import public_list
+from . import orders as orders_mod
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DASHBOARD = os.path.join(BASE, "dashboard")
@@ -59,6 +62,28 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def _deliver(self, token):
+        """Enlace privado de entrega /deliver/<token> (evidencia de entrega efectiva)."""
+        if not token:
+            return self._error("token requerido", 400)
+        row = self.db.query_one("SELECT * FROM deliveries WHERE token=?", (token,))
+        if not row:
+            self.db.activity("DELIVERY", f"Enlace de entrega inválido usado: {token[:16]}…", "warn")
+            return self._error("enlace inválido", 404)
+        full = os.path.realpath(row.get("path") or "")
+        base = os.path.realpath(os.path.join(DELIVERABLES))
+        if not full.startswith(base + os.sep) or not os.path.isfile(full):
+            return self._error("archivo de entrega no disponible", 404)
+        with open(full, "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(full)}"')
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        self.db.activity("DELIVERY", f"Descarga del entregable {os.path.basename(full)} vía enlace privado")
+
     # ------------------------------------------------------------ infra
     @property
     def db(self):
@@ -97,6 +122,13 @@ class Handler(SimpleHTTPRequestHandler):
                 with open(full, "r", encoding="utf-8", errors="replace") as f:
                     return self._json({"name": name, "content": f.read()})
             return self._error("entregable no encontrado", 404)
+        if path == "/api/catalog":
+            return self._json(public_list())
+        if path == "/portal":
+            self.path = "/portal.html"
+            return super().do_GET()
+        if path.startswith("/deliver/"):
+            return self._deliver(path.split("/deliver/", 1)[1].strip("/"))
         if path in ("/", "/index.html"):
             self.path = "/index.html"
         return super().do_GET()
@@ -154,6 +186,97 @@ class Handler(SimpleHTTPRequestHandler):
         if m:
             return self._proposal_action(int(m.group(1)), m.group(2), data)
 
+        # --- Portal público: crear pedido ---
+        if path == "/api/portal/order":
+            try:
+                cfg = load_config()
+                order = orders_mod.create_order(
+                    self.db,
+                    service_key=str(data.get("service_key", ""))[:64],
+                    client_name=str(data.get("client_name", ""))[:120],
+                    client_email=str(data.get("client_email", ""))[:160],
+                    lang=str(data.get("lang", "es"))[:8],
+                    notes=str(data.get("notes", ""))[:2000],
+                    deposit_pct=0.5)
+                request = orders_mod.create_deposit_request(cfg, self.db, order)
+                self.db.activity("ORDERS", f"Pedido {order['public_id']} creado desde el portal ({order['service_key']}, USD {order['amount_usd']})")
+                return self._json({"ok": True, "order": order["public_id"],
+                                   "amount_usd": order["amount_usd"],
+                                   "deposit": orders_mod.deposit_amount(order),
+                                   "payment": request})
+            except ValueError as e:
+                return self._error(str(e), 400)
+            except Exception as e:
+                self.db.activity("ORDERS", f"Error creando pedido: {e}", "error")
+                return self._error(f"no se pudo crear el pedido: {e}", 500)
+
+        # --- Avance manual de un pedido (con evidencia) ---
+        m = re.match(r"^/api/order/(\d+)/advance$", path)
+        if m:
+            order_id = int(m.group(1))
+            target = str(data.get("to", ""))
+            try:
+                updated = orders_mod.transition(self.db, order_id, target, note=data.get("note", "avance manual"))
+                balance_req = None
+                if target == "awaiting_balance":
+                    try:
+                        cfg = load_config()
+                        balance_req = orders_mod.create_balance_request(cfg, self.db, updated)
+                        self.db.activity("ORDERS",
+                                         f"Saldo solicitado para {updated['public_id']}: USD {orders_mod.balance_amount(updated)}")
+                    except Exception as e:
+                        self.db.activity("ORDERS", f"No se pudo generar solicitud de saldo: {e}", "warn")
+                        balance_req = {"provider": None, "instructions": f"Saldo a cobrar: error al generar link ({e})"}
+                return self._json({"ok": True, "order": updated["public_id"], "status": updated["status"],
+                                   "balance_request": balance_req})
+            except ValueError as e:
+                return self._error(str(e), 400)
+
+        # --- Confirmar pago recibido fuera del sistema (anticipo/saldo) ---
+        m = re.match(r"^/api/order/(\d+)/confirm-payment$", path)
+        if m:
+            order_id = int(m.group(1))
+            kind = str(data.get("kind", "deposit"))
+            order = self.db.query_one("SELECT * FROM orders WHERE id=?", (order_id,))
+            if not order:
+                return self._error("pedido no encontrado", 404)
+            amount = orders_mod.deposit_amount(order) if kind == "deposit" else orders_mod.balance_amount(order)
+            from .payments import record_income
+            record_income(self.db, data.get("provider", "manual"),
+                          f"manual-order-{order['public_id']}-{kind}-{int(time.time())}",
+                          amount, platform=data.get("provider", "manual"),
+                          description=f"{'Anticipo' if kind == 'deposit' else 'Saldo'} pedido {order['public_id']}",
+                          verified=True, sandbox=bool(data.get("sandbox", False)))
+            out = orders_mod.handle_payment_confirmed(self.db, order["public_id"],
+                                                      f"manual-{kind}-{int(time.time())}", kind)
+            return self._json(out)
+
+        # --- Buscar negocios con necesidad digital (HUNTER / OSM) ---
+        if path == "/api/hunter/run":
+            from .engine import Engine
+            cfg = load_config()
+            eng = Engine(config=cfg, db=self.db)
+            out = eng.agents["HUNTER"].run({"area": cfg.get("lead_area", "Florianópolis")})
+            return self._json({"ok": True, **out})
+
+        # --- Negociar una consulta comercial ---
+        if path == "/api/negotiate":
+            from .engine import Engine
+            cfg = load_config()
+            eng = Engine(config=cfg, db=self.db)
+            out = eng.agents["NEGOTIATOR"].run({"inquiry": data.get("inquiry", ""),
+                                                "lang": data.get("lang", "es")})
+            return self._json({"ok": True, **out})
+
+        # --- Aprobar/rechazar negociación ---
+        m = re.match(r"^/api/negotiation/(\d+)/(approve|reject)$", path)
+        if m:
+            nid, decision = int(m.group(1)), m.group(2)
+            self.db.execute("UPDATE negotiations SET status=? WHERE id=?",
+                            ("approved" if decision == "approve" else "rejected", nid))
+            self.db.activity("NEGOTIATOR", f"Negociación #{nid} {decision}")
+            return self._json({"ok": True})
+
         # --- Ingresos manuales ---
         if path == "/api/earning":
             amount = float(data.get("amount_usd", 0) or 0)
@@ -197,13 +320,28 @@ class Handler(SimpleHTTPRequestHandler):
             opp = self.db.query_one("SELECT * FROM opportunities WHERE id=?",
                                     (prop.get("opportunity_id"),))
             if opp:
+                from . import policy
+                cfg = load_config()
+                amount = float(opp.get("budget_usd") or 0)
+                decision = policy.authorize_contract(amount, cfg) if amount else {"ok": True}
+                if not decision.get("ok"):
+                    self.db.execute(
+                        "INSERT INTO authorizations(kind, summary, requested_by, payload) VALUES (?,?,?,?)",
+                        ("contract_over_limit",
+                         f"Contrato por USD {amount:.2f} excede política: {decision.get('reason')}",
+                         "SALES", json.dumps({"opportunity_id": opp["id"], "amount_usd": amount,
+                                              "title": opp.get("title")})))
+                    self.db.activity("GUARDIAN",
+                                     f"Contrato BLOQUEADO por política (USD {amount:.2f}): {decision.get('reason')}. Pendiente tu autorización.",
+                                     "warn")
+                    return self._json({"ok": True, "status": "pending_authorization",
+                                       "reason": decision.get("reason")})
                 client_name = opp.get("client_name") or f"Cliente {opp['source']}#{opp['id']}"
                 self.db.execute(
                     "INSERT OR IGNORE INTO clients(name, platform, contact) VALUES (?,?,?)",
                     (client_name, opp["source"], opp.get("url")))
                 client = self.db.query_one(
                     "SELECT id FROM clients WHERE name=? AND platform=?", (client_name, opp["source"]))
-                amount = float(opp.get("budget_usd") or 0)
                 self.db.execute(
                     "INSERT INTO contracts(client_id, opportunity_id, amount_usd, title) VALUES (?,?,?,?)",
                     (client["id"], opp["id"], amount, opp.get("title")))
@@ -228,11 +366,18 @@ class Handler(SimpleHTTPRequestHandler):
         if event.get("type") == "checkout.session.completed":
             obj = (event.get("data") or {}).get("object") or {}
             amount = (obj.get("amount_total") or 0) / 100.0
+            sandbox = pay.stripe_is_sandbox(cfg)
             if amount > 0:
                 pay.record_income(self.db, "stripe", event_id, amount,
                                   platform="stripe",
                                   description=f"Stripe checkout {obj.get('id', '')}",
-                                  verified=True)
+                                  verified=True, sandbox=sandbox)
+                # Si la sesión pertenece a un pedido del portal → activar circuito
+                ref = obj.get("client_reference_id") or ((obj.get("metadata") or {}).get("order_public_id"))
+                kind = (obj.get("metadata") or {}).get("kind") or "deposit"
+                if ref:
+                    out = orders_mod.handle_payment_confirmed(self.db, ref, event_id, kind)
+                    self.db.activity("ORDERS", f"Pago Stripe confirmado para pedido {ref}: {out}")
         return self._json({"ok": True})
 
     def _mercadopago_webhook(self, raw, parsed, headers):
@@ -264,10 +409,17 @@ class Handler(SimpleHTTPRequestHandler):
                 r = get_rates()
                 usd = amount_brl / r["BRL"] if r["BRL"] else 0
                 fee_usd = fee_brl / r["BRL"] if r["BRL"] else 0
+                sandbox = pay.mercadopago_is_sandbox(cfg)
                 pay.record_income(self.db, "mercadopago", event_id, usd,
                                   fee_usd=fee_usd,
                                   platform="mercadopago_pix",
-                                  description="Mercado Pago Pix aprobado", verified=True)
+                                  description="Mercado Pago Pix aprobado", verified=True, sandbox=sandbox)
+                ext_ref = mp.get("external_reference") or ""
+                if ext_ref:
+                    kind = "balance" if str(ext_ref).endswith(":balance") else "deposit"
+                    public_id = str(ext_ref).split(":", 1)[0]
+                    out = orders_mod.handle_payment_confirmed(self.db, public_id, event_id, kind)
+                    self.db.activity("ORDERS", f"Pix confirmado para pedido {public_id}: {out}")
         return self._json({"ok": True})
 
     # ------------------------------------------------------------ estado
@@ -300,6 +452,16 @@ class Handler(SimpleHTTPRequestHandler):
                               else "warn" if last_detail.get(name, {}).get("level") == "warn"
                               else "ok" if name in last_detail else "idle")}
                   for name, role in AGENT_META]
+        leads = self.db.query("SELECT * FROM leads ORDER BY found_at DESC LIMIT 15")
+        orders = self.db.query("SELECT * FROM orders ORDER BY id DESC LIMIT 15")
+        negotiations = self.db.query(
+            "SELECT * FROM negotiations ORDER BY id DESC LIMIT 10")
+        deliveries = self.db.query(
+            "SELECT * FROM deliveries ORDER BY id DESC LIMIT 10")
+        outreach = self.db.query_one(
+            "SELECT COUNT(*) sent FROM outreach_log WHERE status='sent'")
+        suppressions = self.db.query_one("SELECT COUNT(*) c FROM suppressions")
+        reconciliation = orders_mod.reconciliation(self.db)
         proposals = self.db.query(
             "SELECT p.*, o.title opportunity_title, o.url opportunity_url, o.source "
             "FROM proposals p LEFT JOIN opportunities o ON o.id = p.opportunity_id "
@@ -328,7 +490,7 @@ class Handler(SimpleHTTPRequestHandler):
         ai_light = _ai_light_cached(cfg, self.db)
         sources_memory = Memory(self.db).recall("scout", "last_run", {})
         return {
-            "version": "1.0.0",
+            "version": __version__,
             "generated_at": datetime.now().isoformat(timespec="seconds"),
             "emergency_stop": os.path.exists(EMERGENCY_FILE),
             "budget": {"max_usd": cfg.get("budget_max_usd", 0),
@@ -342,6 +504,14 @@ class Handler(SimpleHTTPRequestHandler):
             "opportunities": opportunities,
             "sources": sources_memory,
             "proposals": proposals,
+            "leads": leads,
+            "orders": orders,
+            "negotiations": negotiations,
+            "deliveries": deliveries,
+            "outreach_sent": outreach["sent"] if outreach else 0,
+            "suppressions": suppressions["c"] if suppressions else 0,
+            "reconciliation": reconciliation,
+            "services_catalog": public_list(),
             "clients": clients,
             "contracts": contracts,
             "ledger": ledger,

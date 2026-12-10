@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WORKER — Servicios digitales bajo demanda</title>
+<style>
+:root{--ink:#0b1320;--muted:#5b6b80;--accent:#0f9d63;--accent-dark:#0b7a4c;--bg:#f7f9fc;--card:#ffffff;--line:#e2e8f0;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:1080px;margin:0 auto;padding:24px 16px 80px}
+header{text-align:center;padding:36px 12px 10px}
+h1{font-size:clamp(28px,5vw,44px);letter-spacing:-.03em;margin:0}
+.sub{color:var(--muted);font-size:16px;margin:10px auto 0;max-width:620px;line-height:1.6}
+.badge{display:inline-block;background:#e7f6ee;color:var(--accent-dark);border:1px solid #bfe8d4;padding:6px 14px;border-radius:99px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-top:32px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.card h3{margin:0 0 6px;font-size:17px;letter-spacing:-.01em}
+.desc{color:var(--muted);font-size:13px;line-height:1.55;min-height:60px}
+.meta{display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 12px;border-top:1px solid var(--line);padding-top:10px}
+.price{font-size:24px;font-weight:800;letter-spacing:-.02em}
+.days{font-size:12px;color:var(--muted)}
+button{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:11px 14px;font-weight:700;cursor:pointer;font-size:14px}
+button:hover{background:var(--accent-dark)}
+.modal{display:none;position:fixed;inset:0;background:rgba(2,6,23,.55);z-index:40;place-items:center;padding:16px}
+.modal.open{display:grid}
+.dialog{background:#fff;border-radius:var(--radius);max-width:520px;width:100%;padding:22px;max-height:90vh;overflow:auto}
+.dialog h2{margin:0 0 4px;font-size:20px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font:inherit;font-size:14px}
+.row{display:flex;gap:10px}
+.result{margin-top:12px;border:1px solid #bfe8d4;background:#e7f6ee;border-radius:10px;padding:12px;font-size:13px;display:none}
+.result.error{border-color:#f3c2c2;background:#fde8e8}
+.note{color:var(--muted);font-size:12px;margin-top:26px;line-height:1.7;text-align:center}
+.trust{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin-top:20px;color:var(--muted);font-size:13px}
+.trust b{color:var(--ink)}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:40px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="badge">WORKER · Entrega profesional</div>
+    <h1>Servicios digitales bajo demanda</h1>
+    <p class="sub">Contenido, datos, email y soporte para tu negocio — con precios claros, plazo definido y 1 revisión incluida. Pagás 50% para reservar y 50% al aprobar la entrega.</p>
+    <div class="trust">
+      <span>✅ <b>Precio fijo</b> publicado</span>
+      <span>✅ <b>Plazo</b> por escrito</span>
+      <span>✅ <b>Revisión</b> incluida</span>
+      <span>✅ ES · PT · EN</span>
+    </div>
+  </header>
+  <div class="grid" id="catalog"></div>
+  <p class="note">Al hacer tu pedido aceptás los términos de servicio: anticipo del 50% para reservar turno; saldo contra entrega; 1 ronda de revisión incluida.<br>WORKER opera con procesos profesionales y pago seguro por Stripe (tarjetas internacionales) o Mercado Pago (Pix/BRL).</p>
+  <footer>WORKER · Servicios digitales · Contacto: a través del formulario de pedido · Este sitio no recolecta datos más allá de los necesarios para procesar tu pedido.</footer>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="dialog">
+    <h2 id="modalTitle">Pedir servicio</h2>
+    <p class="sub" id="modalDesc" style="font-size:13px;margin:4px 0 8px"></p>
+    <form id="orderForm">
+      <label for="client_name">Nombre *</label>
+      <input id="client_name" name="client_name" required maxlength="120" placeholder="Tu nombre o empresa">
+      <label for="client_email">Email *</label>
+      <input id="client_email" name="client_email" type="email" required maxlength="160" placeholder="tu@email.com">
+      <label for="lang">Idioma de entrega</label>
+      <select id="lang" name="lang"><option value="es">Español</option><option value="pt">Português</option><option value="en">English</option></select>
+      <label for="notes">Detalles (links, marca, referencias)</label>
+      <textarea id="notes" name="notes" rows="3" maxlength="2000" placeholder="Contame sobre tu negocio y qué necesitás"></textarea>
+      <div class="row" style="margin-top:14px">
+        <button type="button" id="cancelBtn" style="background:#94a3b8;flex:1">Cancelar</button>
+        <button type="submit" style="flex:2" id="submitBtn">Confirmar pedido</button>
+      </div>
+    </form>
+    <div class="result" id="result"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let selected = null;
+
+async function loadCatalog(){
+  const r = await fetch('/api/catalog');
+  const items = await r.json();
+  $('catalog').innerHTML = items.map(i => `
+    <div class="card">
+      <h3>${esc(i.name)}</h3>
+      <p class="desc">${esc(i.description)}</p>
+      <div class="meta">
+        <span class="price">USD ${Number(i.price_usd).toFixed(0)}</span>
+        <span class="days">entrega ~${esc(i.delivery_days)} días</span>
+      </div>
+      <button data-key="${esc(i.key)}">Pedir este servicio →</button>
+    </div>`).join('');
+  document.querySelectorAll('#catalog button[data-key]').forEach(btn => {
+    btn.addEventListener('click', () => openModal(items.find(x => x.key === btn.dataset.key)));
+  });
+}
+function openModal(item){
+  selected = item;
+  $('modalTitle').textContent = item.name;
+  $('modalDesc').textContent = item.description + ' — USD ' + item.price_usd + ' (anticipo 50%: USD ' + (item.price_usd/2).toFixed(2) + ')';
+  $('result').style.display = 'none';
+  $('modal').classList.add('open');
+}
+$('cancelBtn').onclick = () => $('modal').classList.remove('open');
+$('modal').addEventListener('click', e => { if(e.target === $('modal')) $('modal').classList.remove('open'); });
+$('orderForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('submitBtn');
+  btn.disabled = true; btn.textContent = 'Procesando…';
+  const payload = {
+    service_key: selected.key,
+    client_name: $('client_name').value.trim(),
+    client_email: $('client_email').value.trim(),
+    lang: $('lang').value,
+    notes: $('notes').value.trim(),
+  };
+  try {
+    const r = await fetch('/api/portal/order', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+    const out = await r.json();
+    const box = $('result');
+    box.style.display = 'block';
+    if (out.ok) {
+      box.classList.remove('error');
+      const pay = out.payment || {};
+      const payInfo = pay.url
+        ? `<a href="${esc(pay.url)}" target="_blank" rel="noopener">Pagar anticipo USD ${Number(out.deposit).toFixed(2)} con Stripe ↗</a>`
+        : esc(pay.instructions || 'Te contactamos con los datos de pago.');
+      box.innerHTML = `<b>¡Pedido ${esc(out.order)} recibido! 🎉</b><br>Anticipo: USD ${Number(out.deposit).toFixed(2)}<br>${payInfo}<br><span style="color:#5b6b80">Guardá tu código de pedido: <b>${esc(out.order)}</b></span>`;
+      $('orderForm').reset();
+    } else {
+      box.classList.add('error');
+      box.textContent = 'No se pudo crear el pedido: ' + (out.error || 'error desconocido');
+    }
+  } catch (err) {
+    const box = $('result');
+    box.style.display = 'block'; box.classList.add('error');
+    box.textContent = 'Error de conexión. Probá de nuevo.';
+  } finally {
+    btn.disabled = false; btn.textContent = 'Confirmar pedido';
+  }
+});
+loadCatalog();
+</script>
+</body>
+</html>

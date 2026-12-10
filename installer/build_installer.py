@@ -16,7 +16,8 @@ OUT = os.path.join(ROOT, "installer", f"WORKER-installer-v{VERSION}.zip")
 EXCLUDE_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
 EXCLUDE_FILES = {"config.local.json", ".env"}
 EXCLUDE_PREFIXES = ("data/runtime.db", "data/EMERGENCY_STOP", "data/.cache_rates.json",
-                    "data/worker.log", "installer/WORKER-installer-")
+                    "data/worker.log", "data/worker-install.log", "data/.heartbeat",
+                    "data/.worker.pid", "data/backups/", "installer/WORKER-installer-")
 
 
 def _excluded(rel):

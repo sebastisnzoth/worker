@@ -1,40 +1,47 @@
-# LIMITACIONES Y PENDIENTES (transparencia obligatoria)
+# Limitaciones y pendientes (transparencia obligatoria)
 
 Este documento lista lo que WORKER **no** puede o **no** está garantizado aún.
-Actualizado: 2026-12-10 · Versión 1.0.0
+Actualizado: 2026-12-10 · Versión 1.1.0
 
 ## Lo que funciona y está verificado en este entorno de desarrollo
-- ✅ Pipeline completo buscar→evaluar→proponer con datos de prueba (32 tests automatizados).
-- ✅ Lógica de conexión FreeLLMAPI probada contra un servidor simulado local (auth, 401, selección de modelo gratuito, límites de consumo).
+- ✅ Pipeline completo buscar→evaluar→proponer con datos de prueba (43 tests automatizados, CI en GitHub Actions sobre Ubuntu 22.04 y macOS 13 Intel).
+- ✅ Lógica de conexión FreeLLMAPI/FCC probada contra un servidor simulado local (auth Bearer, 401/403, selección de modelo gratuito, circuit breaker, límites de consumo, fallback FreeLLMAPI→FCC).
+- ✅ Circuito comercial completo (portal→pedido→anticipo→producción→saldo→entrega) verificado en sandbox manual vía API (órdenes de prueba eliminadas del repo).
 - ✅ Firma de webhooks Stripe y Mercado Pago verificada por tests unitarios.
-- ✅ Idempotencia de cobros (sin duplicados) verificada por tests.
+- ✅ Idempotencia de cobros (sin duplicados) verificada por tests y por el estado `pending_payment` sin pago.
+- ✅ Entregas efectivas: validación de archivo, link privado `/deliver/<token>`, registro en `deliveries` — verificado en vivo (token inválido → 404, path traversal → 404).
+- ✅ Crash recovery de la cola (`running` huérfanos se reencolan al arrancar) y pidfile anti-duplicados — verificado en tests.
 - ✅ Parada de emergencia, presupuesto USD 0 y bloqueo de retiros: verificados por tests.
 - ✅ Sintaxis de los scripts macOS verificada (`bash -n`).
 
 ## Lo que requiere TU máquina / TUS cuentas (no verificable desde aquí)
-1. **Conexión real con FreeLLMAPI**: en este entorno de desarrollo no había una instancia en `http://127.0.0.1:3001` ni red general abierta. La conexión autenticada contra tu FreeLLMAPI real (criterio 1 de aceptación) la validás con `scripts/conectar.command` + `scripts/diagnostico.command`.
-2. **Búsqueda real de oportunidades**: el código llama en vivo a las APIs/RSS públicas (Remote OK, Remotive, Arbeitnow, WWR). En este entorno la red saliente está restringida, así que **no pude comprobar resultados en vivo**; los tests usan fixtures y el código maneja errores de red sin inventar datos. En tu Mac con Internet debería funcionar; si una fuente está caída o cambia su API, SCOUT lo registra en `activity` sin romper el ciclo.
-3. **Propuestas generadas por IA real**: sin IA disponible, WORKER usa plantillas rotuladas `[Propuesta generada por plantilla local — revisar y personalizar]`.
+1. **Catalina 10.15 real**: WORKER **no declara compatibilidad con macOS 10.15 verificada**. El código es Python 3.8 puro (stdlib, `vermin --target=3.8` sin violaciones), CI corre en macos-13 Intel, y los scripts pasan `bash -n`, pero **nunca se ejecutó en una Mac Intel con 10.15**. La compatibilidad real la validás vos con `scripts/instalar.command` + `scripts/diagnostico.command`. Si algo falla, reportá el log.
+2. **Conexión real con FreeLLMAPI / FCC**: no hay instancia accesible desde este entorno. Autodetección de endpoint, Bearer auth y selección de modelo gratuito se probaron contra un simulador; la validación contra tus instancias reales la hacés con `scripts/conectar.command` + `scripts/diagnostico.command`.
+3. **Búsqueda real de oportunidades**: el código llama en vivo a las APIs/RSS públicas (Remote OK, Remotive, Arbeitnow, WWR, OSM Overpass, Freelancer con token). En este entorno la red saliente está restringida, así que **no se comprobaron resultados en vivo**; los tests usan fixtures/simuladores y el código maneja errores de red sin inventar datos. En tu Mac con Internet debería funcionar; si una fuente está caída o cambia su API, SCOUT/HUNTER lo registran en `activity` sin romper el ciclo.
 4. **Cobros en sandbox reales**: falta ejecutar al menos una transacción de prueba con TUS credenciales sandbox (criterio 7). La matemática de firmas está probada; la llamada real a Stripe/MP/PayPal no se ejecutó aquí.
-5. **Instalador en Catalina real**: los scripts pasan `bash -n` pero no se ejecutaron en una Mac con 10.15 (criterio 8). Probalo en tu Mac; reportá cualquier diferencia de rutas.
+5. **Envío real de email**: `worker/emailer.py` usa solo stdlib (smtplib/imaplib), dry-run por defecto, `auto_send=false`, tope diario (`daily_cap`) y lista de supresiones. No envió ningún correo real; activalo solo tras probarlo con tu SMTP.
+6. **Upwork**: requiere OAuth marketplace (aprobación de Upwork); deshabilitado por defecto y nunca simulado. **Freelancer**: requiere token; las búsquedas no ejecutaron en este entorno.
 
 ## Limitaciones estructurales (por diseño, no errores)
-6. **Workana** no tiene API pública → WORKER no raspa (ToS). La búsqueda allí es manual; WORKER prepara propuestas.
-7. **Upwork / Freelancer** requieren credenciales OAuth tuyas; deshabilitados por defecto. Fiverr no tiene API de búsqueda → sin conector.
-8. **Ningún ingreso cuenta como verificado sin confirmación.** Lo registrado desde el panel sin tildar "verificado" queda `verified=0` y no suma al progreso.
-9. **Entregables = borradores de trabajo.** QA verifica existencia, estructura y placeholders — no la corrección factual del contenido (eso lo hacés vos o un humano).
-10. **Cotizaciones**: Frankfurter/ECB (referencias oficiales EUR-based). No reflejan Dólar Blue/MEP ni tipos de cambio paralelos ARS. Si querés otra fuente, editá `worker/rates.py`.
-11. **El panel no tiene autenticación**: usalo en localhost o red privada. No lo expongas a Internet sin un reverse proxy con auth (p.ej. Caddy + basic auth) y HTTPS.
-12. **Sin garantías de ingresos**: ninguna herramienta puede garantizar USD 2.000/mes. WORKER multiplica tu capacidad de buscar y proponer; el cierre y cobro dependen de vos, tus perfiles y los clientes. La primera venta real es un hito comercial independiente.
-13. **macOS**: los launchd plists usan rutas `~/WORKER`; si movés la carpeta, reinstalá con `instalar.command`.
-14. **Creativo**: CREATIVE genera guiones/copies/prompts; no renderiza video ni imágenes (sin GPU ni cuenta de diseño en este entorno).
+7. **Workana** no tiene API pública → WORKER no raspa (ToS). La búsqueda allí es manual; WORKER prepara propuestas.
+8. **Fiverr** no tiene API de búsqueda → sin conector.
+9. **Ningún ingreso cuenta como verificado sin confirmación.** El progreso hacia la meta usa SOLO ingresos `verified=1` y no-sandbox; el sandbox se muestra aparte y nunca suma a la meta.
+10. **Entregables = borradores de trabajo.** QA verifica existencia, estructura y placeholders — no la corrección factual del contenido (eso lo hacés vos o un humano).
+11. **Cotizaciones**: Frankfurter/ECB (referencias oficiales EUR-based). No reflejan Dólar Blue/MEP ni tipos paralelos ARS. Sin red ni caché se usa un fallback claramente rotulado NO VERIFICADO.
+12. **El panel no tiene autenticación**: usalo en localhost o red privada. El link privado `/deliver/<token>` es de solo lectura para un archivo concreto, pero el panel completo no debe exponerse a Internet sin un reverse proxy con auth y HTTPS.
+13. **Sin garantías de ingresos**: ninguna herramienta puede garantizar USD 2.000/mes. WORKER multiplica tu capacidad de buscar, proponer y entregar; el cierre y cobro dependen de vos, tus perfiles y los clientes.
+14. **macOS**: los launchd plists usan `~/WORKER`; si movés la carpeta, reinstalá con `instalar.command`.
+15. **Creativo**: CREATIVE genera guiones/copies/prompts; no renderiza video ni imágenes (sin GPU ni cuenta de diseño en este entorno).
+16. **Negociación autónoma**: NEGOTIATOR jamás ofrece por debajo del piso (`min_price_usd` del catálogo) ni cierra acuerdos sobre `max_contract_usd` (default USD 5.000) sin aprobación humana vía GUARDIAN. Las contrapropuestas quedan en `pending_approval`.
+17. **Email autónomo**: con `auto_send=false` (default) nada sale sin que vos lo dispareis; con `daily_cap` nunca supera el tope diario. Respetá la ley de tu jurisdicción (opt-out, identificación).
 
-## Pendientes para v1.1
-- [ ] Verificación en vivo de las 4 fuentes públicas (con tu Mac + Internet).
+## Pendientes para próximas versiones
+- [ ] Verificación en vivo de las fuentes públicas y de HUNTER/OSM (con tu Mac + Internet).
 - [ ] Una transacción sandbox real end-to-end (Stripe test) registrada en el ledger.
-- [ ] Emparejamiento automático de respuestas de clientes (SUPPORT con IA real).
+- [ ] Verificación real de Catalina 10.15 Intel con `instalar.command` en tu Mac.
+- [ ] Envío real de email de outreach (tras prueba SMTP propia).
 - [ ] Métricas de conversión propuesta→contrato en el panel.
 - [ ] Exportación contable CSV/Excel del ledger para tu contador.
 
 ## Cómo reportar
-Issue en https://github.com/sebastisnzoth/worker — incluí `scripts/diagnostico.command` (sin claves) y el contenido del log `data/worker.log`.
+Issue en https://github.com/sebastisnzoth/worker — incluí `scripts/diagnostico.command` (sin claves), `data/worker-install.log` si falló la instalación, y el contenido relevante de `data/worker.log`.

@@ -1,4 +1,4 @@
-"""Registro de los 11 agentes especializados de WORKER."""
+"""Registro de los 14 agentes especializados de WORKER."""
 from .base import Agent
 from .ceo import CEOAgent
 from .scout import ScoutAgent
@@ -11,6 +11,9 @@ from .delivery import DeliveryAgent
 from .finance import FinanceAgent
 from .support import SupportAgent
 from .guardian import GuardianAgent
+from .hunter import HunterAgent
+from .mailer import MailerAgent
+from .negotiator_agent import NegotiatorAgent
 
 REGISTRY = {
     "CEO": CEOAgent,
@@ -24,6 +27,9 @@ REGISTRY = {
     "FINANCE": FinanceAgent,
     "SUPPORT": SupportAgent,
     "GUARDIAN": GuardianAgent,
+    "HUNTER": HunterAgent,
+    "MAILER": MailerAgent,
+    "NEGOTIATOR": NegotiatorAgent,
 }
 AGENT_META = [
     (cls.name, cls.role) for cls in REGISTRY.values()

@@ -2,17 +2,17 @@
 import time
 import urllib.request
 
-from . import remoteok, remotive, arbeitnow, weworkremotely, upwork, freelancer, workana
+from . import remoteok, remotive, arbeitnow, weworkremotely, upwork, freelancer, workana, osm
 from ..search.base import USER_AGENT
 
 CONNECTORS = {
-    "remoteok": remoteok,
     "remotive": remotive,
+    "remoteok": remoteok,
     "arbeitnow": arbeitnow,
     "weworkremotely": weworkremotely,
-    "upwork": upwork,
-    "freelancer": freelancer,
-    "workana": workana,
+    "freelancer": freelancer,   # API oficial (requiere token)
+    "upwork": upwork,           # API oficial (requiere permisos)
+    "workana": workana,         # sin API pública — manual + guía
 }
 
 # Fuentes que devuelven empleo convencional, no proyectos freelance

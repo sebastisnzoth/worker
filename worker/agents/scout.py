@@ -16,16 +16,17 @@ class ScoutAgent(Agent):
             self.log(f"Fuente con error — {e['source']}: {e['error']}", "warn")
         inserted = duplicates = 0
         for o in opps:
+            otype = "freelance_project" if o.get("is_freelance") else "employment"
             try:
                 self.db.execute(
                     """INSERT OR IGNORE INTO opportunities
                        (source, source_id, title, url, category, budget_usd, budget_raw,
-                        currency, client_name, requirements, published_at, is_freelance, evidence)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        currency, client_name, requirements, published_at, is_freelance, evidence, type)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (o["source"], o["source_id"], o["title"], o["url"], o.get("category"),
                      o.get("budget_usd"), o.get("budget_raw"), o.get("currency"),
                      o.get("client_name"), o.get("requirements"), o.get("published_at"),
-                     o.get("is_freelance", 0), o.get("evidence")))
+                     o.get("is_freelance", 0), o.get("evidence"), otype))
                 inserted += 1
             except Exception:
                 duplicates += 1

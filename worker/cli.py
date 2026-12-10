@@ -19,7 +19,7 @@ def cmd_status(_args):
     db = Database()
     cfg = load_config()
     fin = FinanceAgent(db, Memory(db), FreeLLMClient(cfg, db=db), Guard(cfg, db), cfg).summary()
-    print(f"WORKER v1.0.0 — Meta USD {fin['goal_usd']}/mes")
+    print(f"WORKER v1.1.0 — Meta USD {fin['goal_usd']}/mes")
     print(f"Ingresos: USD {fin['income_usd']} (verificados: USD {fin['verified_income_usd']}) "
           f"→ BRL {fin['income_brl']} / ARS {fin['income_ars']}")
     print(f"Progreso: {fin['progress_pct']}% — faltan USD {fin['remaining_usd']}")

@@ -40,7 +40,7 @@ def test_state_endpoint(panel):
     for key in ("agents", "finance", "opportunities", "proposals",
                 "authorizations", "activity", "deliverables", "emergency_stop"):
         assert key in body
-    assert len(body["agents"]) == 11
+    assert len(body["agents"]) == 14
     assert body["finance"]["goal_usd"] == 2000
 
 
