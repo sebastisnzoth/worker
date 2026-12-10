@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+# Datos de ejecución (se conservan en cada instalación; no se versionan)
+data/runtime.db*
+data/*.json
+data/deliverables/*
+!data/deliverables/.gitkeep
+data/EMERGENCY_STOP
+data/.cache_rates.json
+data/worker.log
+# Secretos
+.env
+*.secret
+config.local.json
+# SO
+.DS_Store
+# Artefactos de build
+dist/

@@ -1,0 +1,39 @@
+{
+  "system_name": "WORKER",
+  "monthly_goal_usd": 2000,
+  "budget_max_usd": 0,
+  "llm_calls_per_hour": 60,
+  "max_tasks_per_cycle": 12,
+  "cycle_sleep_seconds": 300,
+  "search_interval_minutes": 30,
+  "auto_send_proposals": false,
+  "human_approval_required": true,
+  "languages": ["es", "pt", "en"],
+  "skills": ["redacción", "contenido web", "procesamiento de datos", "excel", "asistente virtual", "traducción", "redes sociales"],
+  "hourly_rate_usd": 18,
+  "min_budget_usd": 50,
+  "work_hours_per_day": 4,
+  "freellmapi": {
+    "base_url": "http://127.0.0.1:3001/v1",
+    "api_key": "",
+    "preferred_models": [],
+    "timeout_seconds": 60,
+    "max_consumption_per_cycle": 15
+  },
+  "payments": {
+    "currency_accounts": ["USD", "BRL", "ARS"],
+    "providers_enabled": [],
+    "mercadopago": { "enabled": false, "access_token": "", "webhook_secret": "", "sandbox": true },
+    "stripe": { "enabled": false, "secret_key": "", "webhook_secret": "", "sandbox": true },
+    "paypal": { "enabled": false, "client_id": "", "client_secret": "", "webhook_id": "", "sandbox": true }
+  },
+  "platforms": {
+    "remoteok": { "enabled": true },
+    "remotive": { "enabled": true },
+    "arbeitnow": { "enabled": true },
+    "weworkremotely": { "enabled": true },
+    "upwork": { "enabled": false, "api_key": "" },
+    "freelancer": { "enabled": false, "api_key": "" },
+    "workana": { "enabled": true, "api_key": "" }
+  }
+}

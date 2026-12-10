@@ -1,0 +1,154 @@
+"""Motor autónomo de WORKER: ciclo buscar → evaluar → proponer → entregar.
+
+- Modo ciclo: ejecuta una vez (ideal para cron/launchd cada N minutos).
+- Modo demonio: corre indefinidamente hasta parada de emergencia.
+- Toda operación pasa por el Guard (presupuesto USD 0 por defecto).
+- Los agentes comparten memoria (SQLite) y cola de trabajos.
+"""
+import json
+import os
+import time
+import traceback
+
+from .config import load_config
+from .db import Database
+from .memory import Memory
+from .queue import JobQueue
+from .llm import FreeLLMClient
+from .security import Guard, EmergencyStop, BudgetExceeded
+from .agents import REGISTRY
+from . import search
+
+
+class Engine:
+    def __init__(self, config=None, db=None):
+        self.config = config or load_config()
+        self.db = db or Database()
+        self.memory = Memory(self.db)
+        self.guard = Guard(self.config, self.db)
+        self.llm = FreeLLMClient(self.config, db=self.db, guard=self.guard)
+        self.queue = JobQueue(self.db)
+        self.agents = {name: cls(self.db, self.memory, self.llm, self.guard, self.config)
+                       for name, cls in REGISTRY.items()}
+
+    # ---------------------------------------------------------- ciclo
+    def run_cycle(self, drain_queue=True):
+        started = time.time()
+        self.guard.check_emergency()
+        self.llm.begin_cycle()
+        result = {"started_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "steps": []}
+
+        # 1) GUARDIAN: auditoría previa
+        result["steps"].append({"agent": "GUARDIAN", "output": self.agents["GUARDIAN"].run()})
+
+        # 2) Pasadas: CEO decide → agentes ejecutan. En cadena porque cada
+        #    agente deja trabajo listo para el siguiente (buscar → evaluar → proponer).
+        for pass_no in range(4):
+            ceo_out = self.agents["CEO"].run({"allow_scout": pass_no == 0})
+            result["steps"].append({"agent": "CEO", "pass": pass_no, "output": ceo_out})
+            if not self._drain_queue(result, limit=int(self.config.get("max_tasks_per_cycle", 12))):
+                break
+            counts = self.db.query_one(
+                "SELECT (SELECT COUNT(*) FROM opportunities WHERE status='new') new_opps,"
+                " (SELECT COUNT(*) FROM opportunities WHERE status='scored') scored_opps")
+            if counts["new_opps"] == 0 and counts["scored_opps"] == 0:
+                break
+
+        # Sidebar: verificar disponibilidad de oportunidades ya halladas
+        self._verify_sample(limit=3)
+
+        # 4) FINANCE: snapshot de ingresos al final del ciclo
+        result["finance"] = self.agents["FINANCE"].run()
+        result["duration_seconds"] = round(time.time() - started, 2)
+        self.memory.remember("engine", "last_cycle", {
+            "at": result["started_at"],
+            "duration_seconds": result["duration_seconds"],
+            "finance_progress_pct": result["finance"].get("progress_pct"),
+        })
+        return result
+
+    def run_forever(self, max_cycles=None):
+        sleep_s = int(self.config.get("cycle_sleep_seconds", 300))
+        cycles = 0
+        self.db.activity("ENGINE", f"WORKER iniciado (ciclo cada {sleep_s}s)", "success")
+        while True:
+            try:
+                if self.guard.emergency_active():
+                    self.db.activity("ENGINE", "Parada de emergencia detectada; WORKER detenido", "warn")
+                    break
+                self.run_cycle()
+                cycles += 1
+                if max_cycles and cycles >= max_cycles:
+                    break
+                time.sleep(sleep_s)
+            except EmergencyStop:
+                self.db.activity("ENGINE", "Parada de emergencia — ejecución abortada", "warn")
+                break
+            except Exception as e:
+                self.db.activity("ENGINE", f"Error de ciclo: {e}", "error")
+                time.sleep(min(60, sleep_s))
+        return cycles
+
+    def enqueue_build(self, deliverable, topic=None, **kwargs):
+        payload = {"deliverable": deliverable, "topic": topic, **kwargs}
+        job_id = self.queue.enqueue("BUILDER", "build_deliverable", payload, priority=4)
+        return job_id
+
+    def _drain_queue(self, result, limit=12):
+        """Procesa hasta `limit` tareas pendientes. True si quedan o hubo trabajo,
+        False solo si no había nada que hacer en esta pasada."""
+        if not getattr(self, "_drain_enabled", True):
+            return False
+        processed = 0
+        while processed < limit:
+            job = self.queue.dequeue()
+            if not job:
+                break
+            agent = self.agents.get(job["agent"])
+            if agent is None:
+                self.queue.fail(job["id"], f"agente desconocido {job['agent']}")
+                continue
+            try:
+                payload = job["payload"] if isinstance(job["payload"], dict) else {}
+                output = agent.run(payload)
+                self.queue.complete(job["id"], output if isinstance(output, dict) else {"result": str(output)})
+                result["steps"].append({"agent": agent.name, "task": job["kind"], "output": output})
+            except EmergencyStop:
+                self.queue.fail(job["id"], "parada de emergencia")
+                raise
+            except BudgetExceeded as e:
+                self.queue.fail(job["id"], str(e))
+                result["steps"].append({"agent": agent.name, "task": job["kind"], "error": str(e)})
+            except Exception as e:
+                self.queue.fail(job["id"], str(e))
+                self.db.activity(agent.name, f"tarea {job['kind']} falló: {e}", "error")
+                result["steps"].append({"agent": agent.name, "task": job["kind"],
+                                        "error": str(e),
+                                        "trace": traceback.format_exc()[-400:]})
+            processed += 1
+        result["tasks_processed"] = result.get("tasks_processed", 0) + processed
+        return True
+
+    # ----------------------------------------------------- utilidades
+    def _verify_sample(self, limit=3):
+        """Verifica HEAD/GET la URL original de oportunidades recientes."""
+        rows = self.db.query(
+            "SELECT id, url FROM opportunities WHERE status IN ('new','scored','proposed') "
+            "AND verified_at IS NULL ORDER BY found_at DESC LIMIT ?", (limit,))
+        for row in rows:
+            ok, info = search.verify_opportunity(row["url"], timeout=10)
+            self.db.execute(
+                "UPDATE opportunities SET verified_at=datetime('now'), "
+                "status=CASE WHEN ? THEN status ELSE 'expired' END WHERE id=?",
+                (1 if ok else 0, row["id"]))
+            self.db.activity("SCOUT",
+                             f"Verificación URL {'OK' if ok else 'CAÍDA'} ({info}): {row['url'][:80]}",
+                             "info" if ok else "warn")
+
+
+def cycle_once(verbose=True):
+    engine = Engine()
+    result = engine.run_cycle()
+    if verbose:
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    return result

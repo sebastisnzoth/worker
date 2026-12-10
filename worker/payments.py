@@ -1,0 +1,205 @@
+"""Cobros WORKER — Mercado Pago (Pix), Stripe (internacional), PayPal (alternativa).
+
+Garantías duras del sistema:
+- Los agentes NO pueden retirar ni transferir fondos (no existen esas funciones).
+- Todo proveedor está DESHABILITADO por defecto hasta configurar credenciales sandbox/producción.
+- Webhooks autenticados por firma; eventos duplicados descartados por event_id.
+- Ingresos solo se registran como verified=1 tras verificación con el proveedor.
+- Las comisiones se registran como kind='fee' separadas del ingreso bruto.
+"""
+import hashlib
+import hmac
+import json
+import time
+import urllib.request
+import urllib.error
+
+from .security import PermissionDenied
+
+
+class PaymentError(Exception):
+    pass
+
+
+def _provider_cfg(config, name):
+    return (((config or {}).get("payments") or {}).get(name)) or {}
+
+
+def provider_enabled(config, name):
+    return bool(_provider_cfg(config, name).get("enabled"))
+
+
+def _http_json(url, method="GET", headers=None, body=None, timeout=25):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Accept", "application/json")
+    if data:
+        req.add_header("Content-Type", "application/json")
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        return e.code, {"error": json.loads(e.read().decode("utf-8", errors="replace") or "{}")}
+    except Exception as e:
+        raise PaymentError(f"Error de red con {url}: {e}")
+
+
+# ---------------------------------------------------------------- Stripe
+def stripe_verify_webhook(payload: bytes, signature_header: str, webhook_secret: str,
+                          tolerance_seconds: int = 300) -> bool:
+    """Verifica Stripe-Signature (esquema t=timestamp,v1=firma)."""
+    if not signature_header or not webhook_secret:
+        return False
+    parts = dict(item.split("=", 1) for item in signature_header.split(",") if "=" in item)
+    timestamp = parts.get("t")
+    v1 = parts.get("v1")
+    if not timestamp or not v1:
+        return False
+    try:
+        ts = int(timestamp)
+    except ValueError:
+        return False
+    if abs(time.time() - ts) > tolerance_seconds:
+        return False
+    signed = f"{timestamp}.".encode("utf-8") + payload
+    expected = hmac.new(webhook_secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, v1)
+
+
+def stripe_create_payment_link(config, amount_usd, description, success_url=None):
+    cfg = _provider_cfg(config, "stripe")
+    if not provider_enabled(config, "stripe"):
+        raise PermissionDenied("Stripe deshabilitado. Activá payments.stripe en config.local.json con claves sandbox.")
+    if not cfg.get("secret_key"):
+        raise PaymentError("Falta payments.stripe.secret_key (usá clave sandbox sk_test_...)")
+    import urllib.parse
+    base = "https://api.stripe.com/v1/payment_links"
+    fields = {
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": str(int(round(amount_usd * 100))),
+        "line_items[0][price_data][product_data][name]": description[:120],
+        "line_items[0][quantity]": "1",
+    }
+    if success_url:
+        fields["after_completion[type]"] = "redirect"
+        fields["after_completion[redirect][url]"] = success_url
+    req = urllib.request.Request(base, data=urllib.parse.urlencode(fields).encode(), method="POST")
+    req.add_header("Authorization", f"Bearer {cfg['secret_key']}")
+    req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise PaymentError(f"Stripe HTTP {e.code}: {e.read().decode('utf-8', errors='replace')[:300]}")
+
+
+# ------------------------------------------------------------ Mercado Pago (Pix)
+def mercadopago_verify_webhook(query_params: dict, x_signature: str, x_request_id: str,
+                               webhook_secret: str) -> bool:
+    """Verifica x-signature de Mercado Pago (manifest id:..;request-id:..;ts:..;)."""
+    if not x_signature or not webhook_secret:
+        return False
+    parts = dict(item.split("=", 1) for item in x_signature.split(",") if "=" in item)
+    ts, v1 = parts.get("ts"), parts.get("v1")
+    if not ts or not v1:
+        return False
+    data_id = str((query_params or {}).get("data.id") or (query_params or {}).get("id") or "")
+    manifest = f"id:{data_id};request-id:{x_request_id or ''};ts:{ts};"
+    expected = hmac.new(webhook_secret.encode("utf-8"),
+                        manifest.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, v1)
+
+
+def mercadopago_create_pix(config, amount_brl, description, payer_email=None):
+    cfg = _provider_cfg(config, "mercadopago")
+    if not provider_enabled(config, "mercadopago"):
+        raise PermissionDenied("Mercado Pago deshabilitado. Activá payments.mercadopago en config.local.json.")
+    if not cfg.get("access_token"):
+        raise PaymentError("Falta payments.mercadopago.access_token (usá token de sandbox)")
+    body = {
+        "transaction_amount": round(float(amount_brl), 2),
+        "description": description[:120],
+        "payment_method_id": "pix",
+        "payer": {"email": payer_email or "comprador@example.com"},
+    }
+    status, data = _http_json("https://api.mercadopago.com/v1/payments", method="POST",
+                              headers={"Authorization": f"Bearer {cfg['access_token']}",
+                                       "X-Idempotency-Key": f"worker-{int(time.time()*1000)}"},
+                              body=body)
+    if status >= 400:
+        raise PaymentError(f"Mercado Pago HTTP {status}: {json.dumps(data)[:300]}")
+    return data
+
+
+# ------------------------------------------------------------------ PayPal
+def paypal_create_order(config, amount_usd, description):
+    cfg = _provider_cfg(config, "paypal")
+    if not provider_enabled(config, "paypal"):
+        raise PermissionDenied("PayPal deshabilitado. Activá payments.paypal en config.local.json.")
+    sandbox = bool(cfg.get("sandbox", True))
+    base = "https://api-m.sandbox.paypal.com" if sandbox else "https://api-m.paypal.com"
+    import base64
+    creds = base64.b64encode(f"{cfg.get('client_id','')}:{cfg.get('client_secret','')}".encode()).decode()
+    req = urllib.request.Request(
+        f"{base}/v1/oauth2/token",
+        data=b"grant_type=client_credentials",
+        method="POST")
+    req.add_header("Authorization", f"Basic {creds}")
+    req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            tok = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        raise PaymentError(f"PayPal auth falló: {e}")
+    access = tok.get("access_token")
+    status, order = _http_json(
+        f"{base}/v2/checkout/orders", method="POST",
+        headers={"Authorization": f"Bearer {access}"},
+        body={"intent": "CAPTURE",
+              "purchase_units": [{"description": description[:120],
+                                  "amount": {"currency_code": "USD",
+                                             "value": f"{float(amount_usd):.2f}"}}]})
+    if status >= 400:
+        raise PaymentError(f"PayPal HTTP {status}: {json.dumps(order)[:300]}")
+    return order
+
+
+# --------------------------------------------------- libro mayor / duplicados
+def record_income(db, provider, external_id, amount_usd, *, fee_usd=0.0,
+                  platform=None, description="", verified=True):
+    """Registra un ingreso UNA sola vez (external_id UNIQUE)."""
+    existing = db.query_one("SELECT id FROM ledger WHERE external_id=?", (external_id,))
+    if existing:
+        return {"recorded": False, "reason": "duplicado", "ledger_id": existing["id"]}
+    from .rates import get_rates
+    rates = get_rates()
+    db.execute(
+        "INSERT INTO ledger(kind, amount_usd, amount_brl, amount_ars, currency_rate_brl, "
+        "currency_rate_ars, rate_source, platform, description, external_id, verified) "
+        "VALUES ('income',?,?,?,?,?,?,?,?,?,?)",
+        (amount_usd, round(amount_usd * rates["BRL"], 2), round(amount_usd * rates["ARS"], 2),
+         rates["BRL"], rates["ARS"], rates.get("source"), platform or provider,
+         description, external_id, 1 if verified else 0))
+    if fee_usd and fee_usd > 0:
+        db.execute(
+            "INSERT INTO ledger(kind, amount_usd, platform, description, external_id, verified) "
+            "VALUES ('fee',?,?,?,?,1)",
+            (fee_usd, platform or provider, f"Comisión {provider}", f"fee:{external_id}"))
+    return {"recorded": True, "amount_usd": amount_usd, "fee_usd": fee_usd}
+
+
+def record_webhook_event(db, provider, event_id, event_type, payload):
+    """Descarta eventos ya procesados (prevención de cobros duplicados)."""
+    if not event_id:
+        return True  # sin ID no podemos deduplicar; el caller decide
+    payload_hash = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    existing = db.query_one("SELECT id FROM webhook_events WHERE event_id=?", (event_id,))
+    if existing:
+        return False
+    db.execute(
+        "INSERT INTO webhook_events(provider, event_id, event_type, payload_hash) VALUES (?,?,?,?)",
+        (provider, event_id, event_type, payload_hash))
+    return True
