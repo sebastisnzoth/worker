@@ -106,6 +106,28 @@ h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
   <div id="activateResult" class="small" style="margin-top:8px"></div>
 </div>
 
+
+<!-- FUNNEL COMERCIAL REAL (evidencia externa — cero simulaciones) -->
+<div class="card" style="margin-top:14px;border-color:#0c4a6e">
+  <div class="section-head"><div><h2>📊 FUNNEL COMERCIAL REAL</h2><div class="small">Métricas leídas de SQLite. Una postulación cuenta como ENVIADA únicamente con evidencia externa (bid id de Freelancer o Message-ID del correo). Todo lo demás queda como pendiente o bloqueado — nunca como éxito.</div></div></div>
+  <div class="grid" style="margin-top:8px">
+    <div class="card s3"><div class="label">Proyectos encontrados</div><div class="big" id="fnFound">0</div></div>
+    <div class="card s3"><div class="label">Postulaciones enviadas</div><div class="big" id="fnBids">0</div><div class="small" id="fnBidsSub">con bid id</div></div>
+    <div class="card s3"><div class="label">Propuestas email enviadas</div><div class="big" id="fnEmail">0</div><div class="small">con Message-ID</div></div>
+    <div class="card s3"><div class="label">Clientes contactados</div><div class="big" id="fnContacted">0</div></div>
+    <div class="card s3"><div class="label">Respuestas recibidas</div><div class="big" id="fnReplies">0</div><div class="small" id="fnAccepts">0 aceptaciones</div></div>
+    <div class="card s3"><div class="label">Contratos conseguidos</div><div class="big" id="fnContracts">0</div></div>
+    <div class="card s3"><div class="label">Trabajos completados</div><div class="big" id="fnJobs">0</div></div>
+    <div class="card s3"><div class="label">Entregas efectivas</div><div class="big" id="fnDeliveries">0</div></div>
+    <div class="card s3"><div class="label">Cobrado REAL verificado</div><div class="big" id="fnCollected">USD 0</div><div class="small" id="fnCollectedSub">0 cobros</div></div>
+  </div>
+  <div class="row" style="margin-top:8px;gap:16px">
+    <div class="small">⏳ Pendientes: <b id="fnPending">0</b> aprobadas sin enviar · <b id="fnUncertain">0</b> ambiguas (NO reintentar) · <b id="fnApproval">0</b> en aprobación</div>
+  </div>
+  <div id="fnBlockers" class="small" style="margin-top:6px;color:#f87171;white-space:pre-line"></div>
+  <div id="fnEvidence" class="small" style="margin-top:6px"></div>
+</div>
+
 <!-- KPIs -->
 <div class="grid">
   <div class="card s3"><div class="label">Progreso hacia la meta</div><div class="big" id="kPct">0%</div><div class="bar"><i id="kBar"></i></div><div class="small" id="kRemain">Faltan USD 2.000</div></div>
@@ -268,6 +290,30 @@ async function load(){
   $('kSandbox').textContent = fmtUsd(f.sandbox_usd);
   $('kSandboxSub').textContent = (f.sandbox_count||0) + ' transacciones de prueba (no cuentan)';
 
+
+  // FUNNEL COMERCIAL REAL
+  const fn = s.funnel || {};
+  $('fnFound').textContent = fn.projects_found ?? 0;
+  $('fnBids').textContent = fn.bids_sent ?? 0;
+  $('fnEmail').textContent = fn.proposals_email_sent ?? 0;
+  $('fnContacted').textContent = fn.clients_contacted ?? 0;
+  $('fnReplies').textContent = fn.replies_received ?? 0;
+  $('fnAccepts').textContent = (fn.acceptances ?? 0) + ' aceptaciones';
+  $('fnContracts').textContent = fn.contracts_won ?? 0;
+  $('fnJobs').textContent = fn.jobs_completed ?? 0;
+  $('fnDeliveries').textContent = fn.deliveries ?? 0;
+  $('fnCollected').textContent = fmtUsd(fn.collected_real_usd ?? 0);
+  $('fnCollectedSub').textContent = (fn.collected_real_count ?? 0) + ' cobros reales (sandbox: ' + fmtUsd(fn.collected_sandbox_usd ?? 0) + ' · ' + (fn.collected_sandbox_count ?? 0) + ' tx)';
+  $('fnPending').textContent = fn.approved_unsent ?? 0;
+  $('fnUncertain').textContent = fn.uncertain ?? 0;
+  $('fnApproval').textContent = fn.proposals_pending ?? 0;
+  const fb = (s.funnel_blockers || []);
+  $('fnBlockers').textContent = fb.length ? ('⛔ Bloqueos por canal:\n· ' + fb.map(b => b.channel + ': ' + b.blocker).join('\n· ')) : '';
+  const ev = (s.funnel_evidence || []);
+  $('fnEvidence').innerHTML = ev.length
+    ? ('<b>Evidencia externa:</b><br>' + ev.map(e => '#' + e.proposal_id + ' · <span class="tag">' + esc(e.source||'email') + '</span> ' + esc(e.external_id) + (e.sent_at ? ' · ' + esc(e.sent_at) : '')).join('<br>'))
+    : '<span class="small">Sin envíos verificados todavía — nada cuenta como enviado sin external_id.</span>';
+
   // IA
   const ai = s.ai || {};
   $('aiDot').className = 'dot ' + (ai.reachable ? 'ok' : 'err');
@@ -318,7 +364,7 @@ async function load(){
         <div class="row">
           <button class="btn btn-sm" onclick="copyText(${p.id})">📋</button>
           ${p.status==='pending_approval' ? `<button class="btn btn-sm btn-primary" onclick="act(${p.id},'approve')">Aprobar</button><button class="btn btn-sm btn-danger" onclick="act(${p.id},'reject')">Rechazar</button>` : ''}
-          ${p.status==='approved' ? `<button class="btn btn-sm btn-primary" onclick="act(${p.id},'sent')">Marcar enviada</button>` : ''}
+          ${p.status==='approved' ? `<button class="btn btn-sm" title="Sin evidencia externa — no cuenta como postulación enviada en el funnel" onclick="act(${p.id},'sent')">Marcar enviada (sin evidencia)</button>` : ''}
           ${p.status==='sent' ? `<button class="btn btn-sm btn-primary" onclick="act(${p.id},'accept')">Cliente aceptó 🎉</button>` : ''}
         </div>
       </div>

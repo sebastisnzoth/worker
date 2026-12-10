@@ -1,16 +1,27 @@
 """Conector Freelancer.com — API OFICIAL completa.
 
 Documentación: https://developers.freelancer.com/
-Base: https://www.freelancer.com/api
-Autenticación: OAuth 2.0, token en `Authorization: Bearer <token>`.
+Base: https://www.freelancer.com/api (producción) o https://www.freelancer-sandbox.com/api (sandbox)
+Autenticación oficial (SDK freelancer-sdk-python): header `Freelancer-OAuth-V1: <token>`
+(verificado contra el código del SDK oficial y la auditoría de yennanliu/agent_auto_system #141).
+
+Token: https://accounts.freelancer.com/settings/develop (producción) o
+https://accounts.freelancer-sandbox.com/settings/develop (sandbox, recomendado para probar).
+Token personal válido ~30 días; también apps OAuth2 con scopes basic + fln:user_information
+(/self) y basic + fln:project_manage (pujas).
 
 Implementa:
-- validate_token(): GET /users/0.1/self — diagnóstico real de la credencial
+- validate_token(): GET /users/0.1/self — diagnóstico real de la credencial (id, username, pujas restantes si el scope lo permite)
 - fetch_active_projects(): GET /projects/0.1/projects/active — búsqueda real
-- create_bid(): POST /projects/0.1/bids/ — SOLO vía autorización humana
-  (nunca autónomo); requiere GUARDIAN approve y config auto_bid=false.
+- create_bid(): POST /projects/0.1/bids/ — body project_id, bidder_id, amount, period, milestone_percentage, description
 
+Entorno: platforms.freelancer.sandbox=true → freelancer-sandbox.com (default en config.json: seguro probar).
 Sin token: se reporta honestamente y no se devuelve ningún dato inventado.
+
+AVISO HONESTO: los docs de Freelancer listan "Automatic Bidders" en la integración
+prohibida, con excepciones a veces para herramientas internas. WORKER NUNCA postula
+sin tu aprobación explícita (panel/CLI) y respeta cupo diario + plazos del free tier
+(pujas gratis por membresía; las adicionales cuestan dinero → USD 0 hasta que autorices).
 """
 import os
 import urllib.parse
@@ -19,7 +30,22 @@ from .base import http_get_json, make_opportunity, strip_html
 from ..rates import get_rates
 
 SOURCE = "freelancer"
-API = "https://www.freelancer.com/api"
+API_PROD = "https://www.freelancer.com/api"
+API_SANDBOX = "https://www.freelancer-sandbox.com/api"
+API = API_PROD  # compat: módulos que importan API usan producción; _base(config) decide
+
+
+def _plat(config):
+    return ((config or {}).get("platforms") or {}).get("freelancer") or {}
+
+
+def _base(config):
+    return API_SANDBOX if bool(_plat(config).get("sandbox", False)) else API_PROD
+
+
+def _headers(token):
+    # SDK oficial: header Freelancer-OAuth-V1 (NO Bearer)
+    return {"Freelancer-OAuth-V1": token}
 
 # Monedas que Freelancer suele devolver → conversión a USD vía Frankfurter cuando sea posible
 _FRANKFURTER = "https://api.frankfurter.app/latest?from={cur}&to=USD"
@@ -27,8 +53,9 @@ _fx_cache = {}
 
 
 def _token(config):
-    plat = ((config or {}).get("platforms") or {}).get("freelancer") or {}
-    return os.environ.get("WORKER_FREELANCER_TOKEN") or plat.get("api_key") or ""
+    plat = _plat(config)
+    return (os.environ.get("WORKER_FREELANCER_TOKEN") or plat.get("api_key")
+            or plat.get("api_token") or "")
 
 
 def _fx_to_usd(amount, currency):
@@ -52,13 +79,30 @@ def validate_token(config):
     if not token:
         return {"ok": False, "detail": "WORKER_FREELANCER_TOKEN no configurado",
                 "howto": "https://developers.freelancer.com/ → tu app → OAuth2 access token"}
-    status, data = http_get_json(f"{API}/users/0.1/self", timeout=20,
-                                 headers={"Authorization": f"Bearer {token}"})
+    # Proyección completa primero; si el scope no alcanza, caemos a /self mínimo
+    status, data = http_get_json(f"{_base(config)}/users/0.1/self?status,membership_details,limited_account",
+                                 timeout=20, headers=_headers(token))
+    if status != 200:
+        status, data = http_get_json(f"{_base(config)}/users/0.1/self",
+                                     timeout=20, headers=_headers(token))
     if status == 200 and isinstance(data, dict):
         user = (data.get("result") or {})
-        return {"ok": True, "detail": "token válido",
-                "user": {"id": user.get("id"), "username": user.get("username"),
-                         "role": user.get("role")}}
+        limited = user.get("limited_account") if isinstance(user.get("limited_account"), dict) else {}
+        membership = user.get("membership_details") if isinstance(user.get("membership_details"), dict) else {}
+        out = {"ok": True, "detail": "token válido",
+               "sandbox": bool(_base(config) == API_SANDBOX),
+               "user": {"id": user.get("id"), "username": user.get("username"),
+                        "role": user.get("role"),
+                        "email_verified": (user.get("status") or {}).get("email", {}).get("verified") if isinstance(user.get("status"), dict) else None}}
+        if limited:
+            out["user"]["restricted"] = limited.get("restricted")
+        if membership:
+            bid_limit = membership.get("bid_limit")
+            if bid_limit is not None:
+                out["user"]["bid_limit"] = bid_limit
+        if isinstance(user.get("bids_remaining"), int):
+            out["user"]["bids_remaining"] = user["bids_remaining"]
+        return out
     if status in (401, 403):
         return {"ok": False, "detail": f"HTTP {status} — token inválido o sin scopes",
                 "raw": str(data)[:200]}
@@ -81,8 +125,8 @@ def fetch(config=None, query_terms=None, limit=20, full_description=True):
     }
     if query_terms:
         params["query"] = " ".join(query_terms) if isinstance(query_terms, list) else str(query_terms)
-    url = f"{API}/projects/0.1/projects/active?" + urllib.parse.urlencode(params)
-    status, data = http_get_json(url, timeout=25, headers={"Authorization": f"Bearer {token}"})
+    url = f"{_base(config)}/projects/0.1/projects/active?" + urllib.parse.urlencode(params)
+    status, data = http_get_json(url, timeout=25, headers=_headers(token))
     if status != 200 or not isinstance(data, dict):
         return [], f"freelancer: HTTP {status} — {str(data)[:300]}"
     projects = (data.get("result") or {}).get("projects") or []
@@ -119,7 +163,7 @@ def create_bid(config, project_id, amount_usd, period_days=7, milestone_percenta
     NUNCA se llama automáticamente; el motor solo la invoca tras la aprobación
     de una autorización (kind='freelancer_bid') desde el panel.
     """
-    plat = ((config or {}).get("platforms") or {}).get("freelancer") or {}
+    plat = _plat(config)
     token = _token(config)
     if not plat.get("enabled") or not token:
         raise PermissionError("Freelancer deshabilitado o sin token.")
@@ -128,15 +172,22 @@ def create_bid(config, project_id, amount_usd, period_days=7, milestone_percenta
     import json as _json
     import urllib.request
     import urllib.error
+    who = validate_token(config)
+    if not who.get("ok"):
+        raise PermissionError(f"token Freelancer inválido: {who.get('detail')}")
+    bidder_id = (who.get("user") or {}).get("id")
+    if not bidder_id:
+        raise PermissionError("no se pudo resolver bidder_id (/users/0.1/self sin id)")
     body = _json.dumps({
         "project_id": int(project_id),
+        "bidder_id": int(bidder_id),
         "amount": float(amount_usd),
         "period": int(period_days),
         "milestone_percentage": int(milestone_percentage),
-        "description": description[:2000],
+        "description": (description or "")[:1500],
     }).encode("utf-8")
-    req = urllib.request.Request(f"{API}/projects/0.1/bids/", data=body, method="POST")
-    req.add_header("Authorization", f"Bearer {token}")
+    req = urllib.request.Request(f"{_base(config)}/projects/0.1/bids/", data=body, method="POST")
+    req.add_header("Freelancer-OAuth-V1", token)
     req.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(req, timeout=25) as resp:

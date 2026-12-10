@@ -19,7 +19,7 @@ def cmd_status(_args):
     db = Database()
     cfg = load_config()
     fin = FinanceAgent(db, Memory(db), FreeLLMClient(cfg, db=db), Guard(cfg, db), cfg).summary()
-    print(f"WORKER v1.2.2 — Meta USD {fin['goal_usd']}/mes")
+    print(f"WORKER v1.2.3 — Meta USD {fin['goal_usd']}/mes")
     print(f"Ingresos: USD {fin['income_usd']} (verificados: USD {fin['verified_income_usd']}) "
           f"→ BRL {fin['income_brl']} / ARS {fin['income_ars']}")
     print(f"Progreso: {fin['progress_pct']}% — faltan USD {fin['remaining_usd']}")
@@ -141,8 +141,11 @@ def cmd_bid(args):
     from . import bidding
     cfg = load_config()
     db = Database()
-    prop = db.query_one("SELECT * FROM proposals WHERE opportunity_id=? ORDER BY id DESC LIMIT 1",
-                        (args.opportunity_id,))
+    if args.proposal_id:
+        prop = db.query_one("SELECT * FROM proposals WHERE id=?", (args.proposal_id,))
+    else:
+        prop = db.query_one("SELECT * FROM proposals WHERE opportunity_id=? ORDER BY id DESC LIMIT 1",
+                            (args.opportunity_id,))
     if not prop:
         print("No hay propuesta para esa oportunidad. Generá una con el flujo normal primero.")
         return 1
@@ -150,7 +153,8 @@ def cmd_bid(args):
     amount = args.amount if args.amount is not None else float((opp or {}).get("budget_usd") or 0)
     out = bidding.place_bid(cfg, db, args.opportunity_id, prop["text"], amount,
                             period_days=cfg.get("bidding", {}).get("period_days", 7),
-                            milestone_percentage=cfg.get("bidding", {}).get("milestone_percentage", 50))
+                            milestone_percentage=cfg.get("bidding", {}).get("milestone_percentage", 50),
+                            proposal_id=prop["id"] if args.proposal_id else None)
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0 if out.get("ok") else 1
 
@@ -201,6 +205,15 @@ def cmd_enviar_propuesta(args):
     return 0 if out.get("status") == "sent" or out.get("ok") else 1
 
 
+def cmd_funnel(_args):
+    from .funnel import counts, evidence, blockers
+    cfg = load_config()
+    db = Database()
+    print(json.dumps({"funnel": counts(db), "evidence": evidence(db),
+                      "blockers": blockers(cfg, db)}, ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
 def cmd_serve(args):
     from .server import main as serve_main
     serve_main(port=args.port)
@@ -230,7 +243,10 @@ def main(argv=None):
     p = sub.add_parser("bid", help="Postula (Freelancer) una propuesta existente; dry-run salvo bidding.live=true")
     p.add_argument("opportunity_id", type=int)
     p.add_argument("--amount", type=float, default=None)
+    p.add_argument("--proposal-id", type=int, default=None,
+                   help="Actualiza esta propuesta aprobada en vez de crear una fila nueva")
     p.set_defaults(func=cmd_bid)
+    sub.add_parser("funnel", help="Funnel comercial REAL con evidencia externa (postulaciones, respuestas, contratos, cobros)").set_defaults(func=cmd_funnel)
     sub.add_parser("followups", help="Seguimientos comerciales pendientes").set_defaults(func=cmd_followups)
     p = sub.add_parser("activate", help="ACTIVAR operación comercial: verifica requisitos y ejecuta el circuito")
     p.add_argument("--check", dest="check_only", action="store_true",

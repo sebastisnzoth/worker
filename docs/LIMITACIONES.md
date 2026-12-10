@@ -1,7 +1,7 @@
 # Limitaciones y pendientes (transparencia obligatoria)
 
 Este documento lista lo que WORKER **no** puede o **no** está garantizado aún.
-Actualizado: 2026-12-10 · Versión 1.2.2
+Actualizado: 2026-12-10 · Versión 1.2.3
 
 ## Lo que funciona y está verificado en este entorno de desarrollo
 - ✅ Pipeline completo buscar→evaluar→proponer con datos de prueba (56 tests automatizados, CI en GitHub Actions sobre Ubuntu 22.04 y macOS 13 Intel).
@@ -64,3 +64,12 @@ Issue en https://github.com/sebastisnzoth/worker — incluí `scripts/diagnostic
 - ⚠️ **Portal público**: sigue detrás de Vercel Authentication (plan Hobby) — requiere desactivar Deployment Protection en el proyecto o agregar dominio propio (acción del dueño, 2 minutos). WORKER no expone el panel ni SQLite.
 - ⚠️ Sin email comercial configurado (`scripts/conectar-gmail.command`) el MAILER opera en dry-run y no hay captación/ outreach real.
 - Los 65 tests automatizados no reemplazan la verificación en tu Mac (Catalina) ni tus cuentas reales.
+
+## Fase 4 (v1.2.3) — postulación real
+
+- ⚠️ **Freelancer integrado y probado con HTTP mockeado** (79/79 tests); **primera puja real (sandbox) pendiente del token del dueño**. En el entorno de desarrollo no hay red saliente a freelancer.com ni token.
+- ⚠️ **Las respuestas a pujas viven en la plataforma**, no en la etiqueta IMAP WORKERIA: el panel no ve aún respuestas de Freelancer (se revisan en freelancer.com/notifications). Los mensajes de Freelancer por API/email siguen fuera de alcance.
+- ⚠️ **BID_LIMIT / membresía**: el cupo de pujas gratis depende del nivel; WORKER no compra pujas adicionales (USD 0). Al agotarse, el canal se bloquea solo.
+- ⚠️ **Upwork NO tiene API de propuestas** (GraphQL público sin mutación; elegibilidad ≥ USD 25k + 90% JSS). **PeoplePerHour/Guru sin API oficial. Workana sin vía permitida.** Son manuales listados en docs/POSTULACIONES.md — no son limitaciones del código, son de las plataformas.
+- ⚠️ **Automatic Bidders**: Freelancer lista la automatización de pujas como integración prohibida. WORKER mitiga: jamás postula sin aprobación explícita, cupo bajo, sandbox por defecto. El riesgo ToS residual existe y es del dueño.
+- ⚠️ **Funnel del panel = SQLite local**: conteos reales, pero respuestas de plataformas externas (Freelancer/Upwork/...) no ingresan a menos que se registren a mano (botón "Cliente aceptó", confirmación PayPal, etc.).

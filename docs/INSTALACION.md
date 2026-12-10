@@ -12,7 +12,7 @@
 
 ## Pasos (un solo comando)
 
-1. Descargá `WORKER-installer-v1.2.2.zip` desde GitHub Releases (o cloná el repo).
+1. Descargá `WORKER-installer-v1.2.3.zip` desde GitHub Releases (o cloná el repo).
 2. Descomprimí y ejecutá **doble clic en `scripts/instalar.command`**
    (si Gatekeeper lo bloquea: clic derecho → Abrir → Abrir).
 3. Listo. `instalar.command` hace TODO, sin interacción técnica:

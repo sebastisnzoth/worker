@@ -79,7 +79,8 @@
   },
   "freelancer": {
    "enabled": false,
-   "api_key": ""
+   "api_key": "",
+   "sandbox": true
   },
   "workana": {
    "enabled": true,

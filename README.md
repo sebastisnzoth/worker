@@ -127,6 +127,15 @@ data/              runtime (SQLite, entregables) — no se versiona
 - [docs/LIMITACIONES.md](docs/LIMITACIONES.md) — **qué falta y qué no está verificado**
 - [CHANGELOG.md](CHANGELOG.md) — historial
 
+## Aceptación de la v1.2.3
+
+Postulación real en Freelancer (API oficial, aprobación humana, evidencia externa — bid id),
+encabezado oficial `Freelancer-OAuth-V1`, sandbox por defecto, `bidder_id` en el body,
+`uncertain` ante ambigüedad (nunca reintento ciego), funnel comercial real en el panel
+(proyectos → postuladas → contactados → respuestas → contratos → entregas → cobros
+verificados), `agent.py funnel` y `agent.py bid --proposal-id`.
+Docs/POSTULACIONES.md documenta cada plataforma (qué vía es viable y cuál no, con porqués).
+
 ## Aceptación de la v1.2.2
 
 Canal WORKERIA end-to-end: correo comercial conectable vía app password
@@ -167,6 +176,8 @@ Todo lo que requiere cuentas/credenciales tuyas sigue **pendiente de verificaci�
 | Ejecución autónoma persistente | ✅ `daemon` + crash recovery + launchd (launchd **no probado en Catalina real**) |
 | Instalador `instalar.command` | ⚠️ Sintaxis verificada; **falta correrlo en Catalina real** |
 | Correo comercial 1:1 (sebastianzoth@gmail.com) | ✅ Código completo (envío/captura/etiqueta IMAP WORKERIA, Message-ID, tope 10/día); **falta correr `scripts/conectar-gmail.command` en tu Mac y tu app password** |
+| Postulación real Freelancer | ✅ Código + tests (79/79); **falta tu token sandbox/producción** (`accounts.freelancer[-sandbox].com/settings/develop`) |
+
 | Limitaciones documentadas | ✅ [docs/LIMITACIONES.md](docs/LIMITACIONES.md) |
 
 La primera venta real es un hito comercial independiente y no está garantizada.

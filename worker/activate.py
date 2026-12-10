@@ -55,11 +55,20 @@ def readiness(config, db):
     else:
         warnings.append("FreeLLMAPI no configurado — propuestas usarán plantillas marcadas.")
 
+    from .search import freelancer as fl
+    from .bidding import approved_unsent, bids_today
     freela = ((config or {}).get("platforms") or {}).get("freelancer") or {}
-    if freela.get("enabled") and freela.get("oauth_token"):
-        notes.append("Freelancer habilitado con token (postulacion real, sin costo, tope diario).")
+    bid_cfg = (config or {}).get("bidding") or {}
+    if freela.get("enabled") and fl._token(config):
+        env = "SANDBOX (freelancer-sandbox.com — no llega a clientes)" if freela.get("sandbox") else "PRODUCCIÓN"
+        live = "live" if bid_cfg.get("live") else "DRY-RUN (bidding.live=false)"
+        notes.append(f"Freelancer habilitado con token — entorno {env}, modo {live}, {bids_today(db)} pujas hoy (tope {bid_cfg.get('daily_cap', 5)}/día).")
     else:
-        warnings.append("Freelancer sin token — no se postulará en plataformas (solo captación directa).")
+        warnings.append("Freelancer sin token — no se postulará en plataformas (solo captación directa). "
+                        "Token: https://accounts.freelancer.com/settings/develop")
+    unsent = len(approved_unsent(db, limit=50))
+    if unsent:
+        warnings.append(f"{unsent} propuesta(s) aprobada(s) SIN enviar — requiere tu decisión (panel o agent.py bid).")
 
     opp = db.query_one("SELECT COUNT(*) c FROM opportunities WHERE status IN ('new','scored')")
     new_opps = int(opp["c"]) if opp else 0

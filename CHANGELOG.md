@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.2.3] — 2026-12-10
+
+Postulación REAL en plataformas: evidencia externa obligatoria, funnel comercial honesto en el panel.
+
+### Corregido (crítico)
+- **Header oficial Freelancer**: `Freelancer-OAuth-V1: <token>` (verificado contra el SDK oficial `freelancer/freelancer-sdk-python`). Antes iba `Authorization: Bearer` → 401 siempre.
+- **Body de la puja completo**: `project_id, bidder_id (resuelto vía /users/0.1/self), amount, period, milestone_percentage, description (≤1500)`. Antes faltaba `bidder_id` (requerido por la API).
+- **Entorno configurable**: `platforms.freelancer.sandbox=true` (default en config.json) → `freelancer-sandbox.com`; `false` → producción. El panel y ACTIVAR muestran el entorno y el `bidding.live`.
+- **Fallo ambiguo → `uncertain`**: timeout/5xx ya no marca `failed`; la propuesta queda ambigua con aviso "revisá Freelancer, NO reintentar" (nunca reintento ciego).
+- **activate.py**: el chequeo de Freelancer leía una clave inexistente (`oauth_token`) — ahora usa el mismo `_token()` que el conector y reporta entorno/modo/cupo/propuestas aprobadas sin enviar.
+
+### Añadido
+- **`worker/funnel.py`**: conteos reales del embudo desde SQLite — proyectos encontrados, postulaciones enviadas (**solo con `external_id`**), propuestas email (Message-ID), contactados, respuestas WORKERIA, aceptaciones, contratos, trabajos completados, entregas, cobrado real verificado vs sandbox vs pendiente. `evidence()` lista bid ids/message-ids; `blockers()` reporta frenos por canal. CLI `python3 agent.py funnel`; expuesto en `/api/state` como `funnel`, `funnel_evidence`, `funnel_blockers`.
+- **Panel**: sección **FUNNEL COMERCIAL REAL** (9 tiles + pendientes/ambiguas + bloqueos por canal + evidencia externa visible). El botón de envío manual quedó etiquetado "Marcar enviada (sin evidencia)" — no cuenta como postulación en el funnel.
+- **Aprobación en panel = autorización para postular a Freelancer**: `POST /api/proposal/<id>/approve` con fuente freelancer ejecuta la puja y actualiza ESA propuesta (`proposal_id`), guardando `external_id` (bid id) + `bid_meta` (sandbox, project_id, monto). Sin `live`, sin token o en sandbox, queda aprobada-y-no-enviada con bloqueo explícito en el panel.
+- **Engine**: sidebar de postulaciones en cada ciclo (live?, pujas hoy, aprobadas sin enviar, bloqueos, aviso CEO si hay backlog). **CEO reporta los bloqueos del canal en cada ciclo** — sin agentes ni dashboards nuevos.
+- **`agent.py bid --proposal-id <id>`**: postula actualizando la propuesta aprobada (sin duplicar filas).
+- **Docs**: `docs/POSTULACIONES.md` — Freelancer/Upwork/PeoplePerHour/Guru/Workana/job boards/Fiverr: cuenta, permisos, credenciales, envío, respuestas, contratos, entrega, cobro y veredicto de viabilidad, con fuentes. Estado honesto al pie.
+
+### Honestidad
+- 79/79 tests con HTTP mockeado; **la primera puja real (sandbox) requiere tu token** — en el entorno de desarrollo no hay red saliente a freelancer.com.
+- Upwork NO tiene API de propuestas y exige ≥ USD 25k + 90% JSS para credenciales API; PeoplePerHour/Guru sin API oficial; Workana sin vía permitida; **no se integraron vías grises ni de pago** (USD 0, sin evadir ToS). Postulación manual asistida por WORKER en todas ellas.
+- Freelancer lista "Automatic Bidders" como integración prohibida: WORKER jamás postula sin tu aprobación explícita, cupo diario bajo y sandbox por defecto. Riesgo ToS residual asumido por el dueño.
+- **USD 0 cobrados; 0 contratos conseguidos** hasta que una respuesta real lo pruebe. El funnel lo muestra tal cual.
+
 ## [1.2.2] — 2026-12-10
 
 Canal comercial WORKERIA end-to-end: envío, respuesta vinculada, negociación, anticipo PayPal por email y entrega — siempre dentro de la etiqueta IMAP `WORKERIA`; tu correo personal jamás se abre.

@@ -91,6 +91,25 @@ class Engine:
             result["lead_outreach"] = {"error": str(e)[:200]}
             self.db.activity("HUNTER", f"Captación por email falló: {e}", "error")
 
+        # Sidebar: postulaciones — propuestas aprobadas esperando envío + bloqueos
+        try:
+            from .bidding import approved_unsent, bids_today
+            from .funnel import blockers as funnel_blockers
+            from .search import freelancer as fl
+            live = bool(((self.config or {}).get("bidding") or {}).get("live", False))
+            result["bidding"] = {
+                "live": live,
+                "bids_today": bids_today(self.db),
+                "approved_unsent": [r["proposal_id"] for r in approved_unsent(self.db, limit=10)],
+                "sandbox": bool((((self.config or {}).get("platforms") or {}).get("freelancer") or {}).get("sandbox", False)),
+                "blockers": funnel_blockers(self.config, self.db),
+            }
+            if result["bidding"]["approved_unsent"]:
+                self.db.activity("CEO", f"Postulaciones aprobadas sin enviar: {result['bidding']['approved_unsent']} — resolver en el panel", "warn")
+        except Exception as e:
+            result["bidding"] = {"error": str(e)[:200]}
+            self.db.activity("SALES", f"Reporte de postulaciones falló: {e}", "error")
+
         # Sidebar: pedidos del portal HTTPS (Supabase) — importación local
         try:
             from .cloud_orders import import_pending, is_configured

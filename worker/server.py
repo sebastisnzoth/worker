@@ -404,15 +404,39 @@ class Handler(SimpleHTTPRequestHandler):
         mapping = {"approve": "approved", "sent": "sent",
                    "reject": "rejected", "accept": "accepted"}
         send_result = None
-        if action == "approve" and data.get("email"):
-            from . import proposals as _proposals
+        if action == "approve":
+            opp = self.db.query_one("SELECT * FROM opportunities WHERE id=?",
+                                    (prop.get("opportunity_id"),))
             cfg = load_config()
+            if opp and opp.get("source") == "freelancer":
+                # Aprobación humana de propuesta Freelancer = autorización para postular.
+                from . import bidding
+                budget = float(opp.get("budget_usd") or 0) or None
+                amount = budget if budget else float((cfg.get("bidding") or {}).get("min_budget_usd", 50))
+                self.db.execute("UPDATE proposals SET status='approved' WHERE id=?", (proposal_id,))
+                send_result = bidding.place_bid(cfg, self.db, opp["id"], prop["text"], amount,
+                                                period_days=int((cfg.get("bidding") or {}).get("period_days", 7)),
+                                                milestone_percentage=int((cfg.get("bidding") or {}).get("milestone_percentage", 50)),
+                                                proposal_id=proposal_id)
+                self.db.activity("SALES", f"Propuesta #{proposal_id} aprobada → Freelancer: {send_result.get('status') or send_result.get('reason', '?')}")
+                return self._json({"ok": True,
+                                   "status": "sent" if send_result.get("status") == "sent" else "approved",
+                                   "send": send_result})
+            if data.get("email"):
+                from . import proposals as _proposals
+                self.db.execute("UPDATE proposals SET status='approved' WHERE id=?", (proposal_id,))
+                send_result = _proposals.send_approved(cfg, self.db, proposal_id,
+                                                       str(data.get("email")).strip()[:160])
+                self.db.activity("SALES", f"Propuesta #{proposal_id} → approved + envío solicitado")
+                return self._json({"ok": True, "status": "sent" if send_result.get("status") == "sent" else "approved",
+                                   "send": send_result})
             self.db.execute("UPDATE proposals SET status='approved' WHERE id=?", (proposal_id,))
-            send_result = _proposals.send_approved(cfg, self.db, proposal_id,
-                                                   str(data.get("email")).strip()[:160])
-            self.db.activity("SALES", f"Propuesta #{proposal_id} → approved + envío solicitado")
-            return self._json({"ok": True, "status": "sent" if send_result.get("status") == "sent" else "approved",
-                               "send": send_result})
+            note = ("Aprobada pero NO enviada: la oportunidad es de Freelancer y falta "
+                    "bidding.live=true o token — revisá bloqueos en el panel."
+                    if opp and opp.get("source") == "freelancer" else
+                    "Aprobada pero NO enviada: indicá el email del cliente para enviar el correo comercial.")
+            self.db.activity("SALES", f"Propuesta #{proposal_id} aprobada SIN envío — {note}", "warn")
+            return self._json({"ok": True, "status": "approved", "send": {"ok": False, "detail": note}})
         self.db.execute("UPDATE proposals SET status=? WHERE id=?", (mapping[action], proposal_id))
 
         if action == "accept":
@@ -588,6 +612,10 @@ class Handler(SimpleHTTPRequestHandler):
         llm_client = FreeLLMClient(cfg, db=self.db, guard=Guard(cfg, self.db))
         ai_light = _ai_light_cached(cfg, self.db)
         sources_memory = Memory(self.db).recall("scout", "last_run", {})
+        from .funnel import counts as funnel_counts, evidence as funnel_evidence, blockers as funnel_blockers
+        funnel = funnel_counts(self.db)
+        funnel_ev = funnel_evidence(self.db)
+        funnel_block = funnel_blockers(cfg, self.db)
         return {
             "version": __version__,
             "generated_at": datetime.now().isoformat(timespec="seconds"),
@@ -611,6 +639,9 @@ class Handler(SimpleHTTPRequestHandler):
             "suppressions": suppressions["c"] if suppressions else 0,
             "reconciliation": reconciliation,
             "operation_mode": modes.describe(cfg),
+            "funnel": funnel,
+            "funnel_evidence": funnel_ev,
+            "funnel_blockers": funnel_block,
             "followups_pending": (self.db.query_one(
                 "SELECT COUNT(*) c FROM followups WHERE status='pending'") or {"c": 0})["c"],
             "payments": {name: {"enabled": bool(p.get("enabled")),
