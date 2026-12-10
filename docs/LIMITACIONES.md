@@ -1,7 +1,7 @@
 # Limitaciones y pendientes (transparencia obligatoria)
 
 Este documento lista lo que WORKER **no** puede o **no** está garantizado aún.
-Actualizado: 2026-12-10 · Versión 1.2.1
+Actualizado: 2026-12-10 · Versión 1.2.2
 
 ## Lo que funciona y está verificado en este entorno de desarrollo
 - ✅ Pipeline completo buscar→evaluar→proponer con datos de prueba (56 tests automatizados, CI en GitHub Actions sobre Ubuntu 22.04 y macOS 13 Intel).
@@ -62,5 +62,5 @@ Issue en https://github.com/sebastisnzoth/worker — incluí `scripts/diagnostic
 - ✅ **`actualizar.command`** ahora soporta instalaciones desde ZIP (sin .git): descarga el snapshot del branch (codeload.github.com), copia código preservando `data/`, `config.local.json`, `.env` y respaldando `data/backups/`; verificado en simulación local.
 - ✅ **Selección por IA** (veto de no ejecutables, fail-open controlado) + regla determinista como base.
 - ⚠️ **Portal público**: sigue detrás de Vercel Authentication (plan Hobby) — requiere desactivar Deployment Protection en el proyecto o agregar dominio propio (acción del dueño, 2 minutos). WORKER no expone el panel ni SQLite.
-- ⚠️ Sin email comercial configurado (`scripts/gmail.command`) el MAILER opera en dry-run y no hay captación/ outreach real.
+- ⚠️ Sin email comercial configurado (`scripts/conectar-gmail.command`) el MAILER opera en dry-run y no hay captación/ outreach real.
 - Los 65 tests automatizados no reemplazan la verificación en tu Mac (Catalina) ni tus cuentas reales.

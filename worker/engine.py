@@ -83,6 +83,14 @@ class Engine:
             result["followups"] = {"error": str(e)[:200]}
             self.db.activity("MAILER", f"Seguimientos fallaron: {e}", "error")
 
+        # Sidebar: captación directa — leads nuevos con email OSM (1:1, cupo diario)
+        try:
+            from .leads_outreach import process_new_leads
+            result["lead_outreach"] = process_new_leads(self.config, self.db)
+        except Exception as e:
+            result["lead_outreach"] = {"error": str(e)[:200]}
+            self.db.activity("HUNTER", f"Captación por email falló: {e}", "error")
+
         # Sidebar: pedidos del portal HTTPS (Supabase) — importación local
         try:
             from .cloud_orders import import_pending, is_configured

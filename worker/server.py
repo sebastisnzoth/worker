@@ -312,10 +312,59 @@ class Handler(SimpleHTTPRequestHandler):
         m = re.match(r"^/api/negotiation/(\d+)/(approve|reject)$", path)
         if m:
             nid, decision = int(m.group(1)), m.group(2)
+            send_result = None
+            if decision == "approve":
+                row = self.db.query_one("SELECT * FROM negotiations WHERE id=?", (nid,))
+                client = (row or {}).get("client_email")
+                cfg = load_config()
+                email_ok = bool(((cfg.get("email") or {}).get("enabled")))
+                order = self.db.query_one("SELECT * FROM orders WHERE id=?", (row.get("order_id"),)) if row and row.get("order_id") else None
+                if order and client:
+                    # Aceptación comercial: crear solicitud de anticipo (PayPal principal) y enviarla por email
+                    try:
+                        req = orders_mod.create_deposit_request(cfg, self.db, order)
+                    except Exception as e:
+                        req = {"provider": None, "instructions": f"error generando anticipo: {e}"}
+                    self.db.activity("ORDERS",
+                                     f"Anticipo {order.get('public_id')} ({req.get('provider')}) — {req.get('instructions', '')[:180]}")
+                    if email_ok:
+                        from . import emailer
+                        link = req.get("url") or req.get("qr") or ""
+                        body = (f"Hola,\n\nGracias por aceptar. Para arrancar te envío el link de anticipo "
+                                f"(50%) del pedido {order.get('public_id')} — USD {orders_mod.deposit_amount(order):.2f}.\n\n"
+                                f"Pagá acá: {link or req.get('instructions','')}\n\n"
+                                f"En cuanto WORKER confirme el pago, arrancamos con la producción.\n\n"
+                                f"Saludos,\nSebastián — WORKERIA")
+                        send_result = emailer.send_email(
+                            cfg, self.db, client, f"Pedido {order.get('public_id')} — link de anticipo",
+                            body, lang=row.get("lang") or "es",
+                            campaign=f"deposit:{order.get('public_id')}", allow_real_send=True)
+                        self.db.activity("ORDERS",
+                                         f"Link de anticipo enviado a {client}: {send_result.get('status')}",
+                                         "success" if send_result.get("status") == "sent" else "warn")
+                    else:
+                        send_result = {"ok": False, "detail": "email no configurado — anticipo creado pero NO enviado",
+                                       "deposit": req}
+                elif client and email_ok:
+                    from . import emailer
+                    body = row.get("draft") or "(sin borrador)"
+                    send_result = emailer.send_email(
+                        cfg, self.db, client, f"Re: tu consulta", body,
+                        lang=row.get("lang") or "es", campaign=f"negotiation:{nid}",
+                        allow_real_send=True)
+                    self.db.activity("NEGOTIATOR",
+                                     f"Negociación #{nid} aprobada y ENVIADA a {client}: {send_result.get('status')}",
+                                     "success" if send_result.get("status") == "sent" else "warn")
+                elif client:
+                    send_result = {"ok": False, "detail": "email no configurado — borrador aprobado pero NO enviado (conectá scripts/conectar-gmail.command)"}
+                    self.db.activity("NEGOTIATOR", f"Negociación #{nid} aprobada sin envío (email no configurado)", "warn")
             self.db.execute("UPDATE negotiations SET status=? WHERE id=?",
                             ("approved" if decision == "approve" else "rejected", nid))
             self.db.activity("NEGOTIATOR", f"Negociación #{nid} {decision}")
-            return self._json({"ok": True})
+            out = {"ok": True}
+            if send_result is not None:
+                out["send"] = send_result
+            return self._json(out)
 
         # --- Ingresos manuales ---
         if path == "/api/earning":
@@ -354,6 +403,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self._error("propuesta no encontrada", 404)
         mapping = {"approve": "approved", "sent": "sent",
                    "reject": "rejected", "accept": "accepted"}
+        send_result = None
+        if action == "approve" and data.get("email"):
+            from . import proposals as _proposals
+            cfg = load_config()
+            self.db.execute("UPDATE proposals SET status='approved' WHERE id=?", (proposal_id,))
+            send_result = _proposals.send_approved(cfg, self.db, proposal_id,
+                                                   str(data.get("email")).strip()[:160])
+            self.db.activity("SALES", f"Propuesta #{proposal_id} → approved + envío solicitado")
+            return self._json({"ok": True, "status": "sent" if send_result.get("status") == "sent" else "approved",
+                               "send": send_result})
         self.db.execute("UPDATE proposals SET status=? WHERE id=?", (mapping[action], proposal_id))
 
         if action == "accept":

@@ -36,8 +36,8 @@ Sin Mac todavía: `python3 agent.py` ejecuta un ciclo; `python3 agent.py serve -
 | SCOUT | Búsqueda permanente en fuentes reales (Remote OK, Remotive, Arbeitnow, We Work Remotely + plataformas autorizadas) |
 | ANALYST | Score de rentabilidad 0–100 y viabilidad |
 | SALES | Propuestas ES/PT/EN vía IA (o plantilla marcada); aprobación humana siempre |
-| HUNTER | Búsqueda directa de negocios con presencia digital débil (OSM/Overpass, con atribución) |
-| MAILER | Email comercial 1:1 (ES/PT/EN), dry-run por defecto, tope diario, supresiones, lectura de respuestas (IMAP) |
+| HUNTER | Búsqueda directa de negocios con presencia digital débil (OSM/Overpass, con atribución; captura email SOLO si OSM lo publica) |
+| MAILER | Email comercial 1:1 (ES/PT/EN), dry-run por defecto, tope diario, supresiones, lectura de respuestas SOLO en la etiqueta IMAP WORKERIA (tu correo personal jamás se abre) |
 | NEGOTIATOR | Respuestas comerciales con piso de precio del catálogo y aprobación humana bajo el piso |
 | BUILDER | Entregas reales: artículos, descripciones, emails, limpieza de CSV, investigación, calendarios |
 | CREATIVE | Copies, guiones de video, calendarios de contenido |
@@ -127,9 +127,15 @@ data/              runtime (SQLite, entregables) — no se versiona
 - [docs/LIMITACIONES.md](docs/LIMITACIONES.md) — **qué falta y qué no está verificado**
 - [CHANGELOG.md](CHANGELOG.md) — historial
 
-## Aceptación de la v1.2.1
+## Aceptación de la v1.2.2
 
-Fase 3 + activación comercial (v1.2.1): PayPal como proveedor principal con captura y
+Canal WORKERIA end-to-end: correo comercial conectable vía app password
+(`scripts/conectar-gmail.command`, IMAP+SMTP preverificados, etiqueta WORKERIA),
+captación 1:1 de leads OSM con email real, envío de propuestas aprobadas con
+Message-ID + etiqueta, respuestas vinculadas SOLO a propuestas WORKERIA,
+negociación con aprobación humana, anticipo PayPal enviado por email al aceptar
+y entrega por email/link privado. Nada toca tu correo personal.
+Fase 3 + v1.2.1: PayPal como proveedor principal con captura y
 conciliación por sondeo local, seguimientos persistentes, botón ACTIVAR OPERACIÓN
 COMERCIAL, actualizador sin .git, portal estático publicado.
 Fase 3: circuito comercial completo (selección digital → postulación → negociación por
@@ -154,12 +160,13 @@ Todo lo que requiere cuentas/credenciales tuyas sigue **pendiente de verificaci�
 | Conexión IA autenticada con modelo real | ⚠️ Verificada contra simulador local (FreeLLMAPI y fallback FCC); **falta tu instancia real** (`conectar.command`) |
 | Búsqueda real de oportunidades | ⚠️ Código real con manejo honesto de errores; red saliente restringida aquí — **verificá en tu Mac** |
 | Venta directa (HUNTER/OSM) y portal | ✅ Código + API + panel verificados en este entorno (resultados en vivo requieren tu red) |
-| Circuito anticipo→saldo→entrega | ✅ Verificado en sandbox manual vía API (sin proveedor configurado: comportamiento honesto) |
+| Circuito anticipo→saldo→entrega | ✅ Verificado en sandbox manual vía API; al aprobar una aceptación en el panel, WORKER genera el anticipo (PayPal principal) y lo envía por email con evidencia |
 | Entregas efectivas con link privado | ✅ Verificado (archivo validado, token 404 inválido, anti-traversal) |
 | Cobros en sandbox | ⚠️ Firmas verificadas por tests; **falta transacción sandbox real tuya** |
 | Propuestas por IA | ✅ Lógica probada; con tu IA real o plantillas marcadas |
 | Ejecución autónoma persistente | ✅ `daemon` + crash recovery + launchd (launchd **no probado en Catalina real**) |
 | Instalador `instalar.command` | ⚠️ Sintaxis verificada; **falta correrlo en Catalina real** |
+| Correo comercial 1:1 (sebastianzoth@gmail.com) | ✅ Código completo (envío/captura/etiqueta IMAP WORKERIA, Message-ID, tope 10/día); **falta correr `scripts/conectar-gmail.command` en tu Mac y tu app password** |
 | Limitaciones documentadas | ✅ [docs/LIMITACIONES.md](docs/LIMITACIONES.md) |
 
 La primera venta real es un hito comercial independiente y no está garantizada.

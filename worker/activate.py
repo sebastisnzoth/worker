@@ -40,10 +40,14 @@ def readiness(config, db):
     if email_configured(config):
         cap = int(((config or {}).get("email") or {}).get("daily_cap", 10))
         auto = bool(((config or {}).get("email") or {}).get("auto_send"))
-        notes.append(f"Email comercial configurado (tope {cap}/día; auto_send={'sí' if auto else 'no'}).")
+        notes.append(f"Email comercial configurado (tope {cap}/día; auto_send={'sí' if auto else 'no — aprobás cada envío'}).")
+        notes.append("MAILER opera SOLO en la etiqueta IMAP 'WORKERIA' (envío + respuestas) — tu correo personal no se lee ni se toca.")
     else:
         warnings.append("Email comercial NO configurado — MAILER solo genera borradores (dry-run). "
-                        "Conectalo con scripts/gmail.command.")
+                        "Conectalo con scripts/conectar-gmail.command.")
+    leads_email = db.query_one(
+        "SELECT COUNT(*) c FROM leads WHERE status='new' AND COALESCE(email,'') != ''")
+    notes.append(f"Captación directa: {int(leads_email['c']) if leads_email else 0} leads con email real (OSM) listos para outreach 1:1.")
 
     ll = (config or {}).get("freellmapi") or {}
     if ll.get("base_url"):

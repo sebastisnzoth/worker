@@ -83,3 +83,36 @@ def generate(opportunity, lang, skills, llm=None):
         title=title, skills=skills_s, eta=eta, budget=budget)
     text += "\n\n[Propuesta generada por plantilla local — revisar y personalizar antes de enviar]"
     return {"text": text, "model": None, "source": "plantilla"}
+
+
+def send_approved(config, db, proposal_id, to_email, subject=None):
+    """Envía una propuesta APROBADA por WORKERIA (correo autorizado).
+
+    Registra evidencia: proposals.external_id = Message-ID del envío,
+    bid_meta con el detalle, status → 'sent'. Respeta cupo diario,
+    supresiones y etiquetado IMAP del canal (ver emailer.send_email).
+    """
+    import json as _json
+    from . import emailer
+    prop = db.query_one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
+    if not prop:
+        return {"ok": False, "detail": "propuesta no encontrada"}
+    if prop.get("status") not in ("approved", "sent"):
+        return {"ok": False, "detail": f"propuesta en estado {prop.get('status')}; aprobá primero"}
+    opp = db.query_one("SELECT * FROM opportunities WHERE id=?", (prop.get("opportunity_id"),)) or {}
+    title = (opp.get("title") or "tu proyecto")[:120]
+    subject = subject or f"Propuesta — {title}"
+    body = prop["text"]
+    res = emailer.send_email(config, db, to_email, subject, body,
+                             lang=prop.get("lang") or "es",
+                             campaign=f"proposal:{proposal_id}",
+                             allow_real_send=True)
+    if res.get("status") == "sent":
+        meta = _json.dumps({"channel": "email", "campaign": res and f"proposal:{proposal_id}",
+                            "message_id": res.get("message_id"),
+                            "to": to_email}, ensure_ascii=False)
+        db.execute("UPDATE proposals SET status='sent', external_id=?, bid_meta=? WHERE id=?",
+                   (res.get("message_id"), meta, proposal_id))
+        db.activity("SALES", f"Propuesta #{proposal_id} ENVIADA a {to_email} (id {res.get('message_id')})",
+                    "success")
+    return res

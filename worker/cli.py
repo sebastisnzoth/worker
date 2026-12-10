@@ -19,7 +19,7 @@ def cmd_status(_args):
     db = Database()
     cfg = load_config()
     fin = FinanceAgent(db, Memory(db), FreeLLMClient(cfg, db=db), Guard(cfg, db), cfg).summary()
-    print(f"WORKER v1.2.1 — Meta USD {fin['goal_usd']}/mes")
+    print(f"WORKER v1.2.2 — Meta USD {fin['goal_usd']}/mes")
     print(f"Ingresos: USD {fin['income_usd']} (verificados: USD {fin['verified_income_usd']}) "
           f"→ BRL {fin['income_brl']} / ARS {fin['income_ars']}")
     print(f"Progreso: {fin['progress_pct']}% — faltan USD {fin['remaining_usd']}")
@@ -177,6 +177,30 @@ def cmd_activate(args):
     return 0 if out.get("ready", out.get("ok")) else 1
 
 
+def cmd_captacion(args):
+    from .leads_outreach import process_new_leads, pending_leads
+    cfg = load_config()
+    db = Database()
+    if args.check_only:
+        items = pending_leads(db, limit=args.limit)
+        print(f"Leads OSM con email listos para outreach (sin contacto en 30 días): {len(items)}")
+        for lead in items:
+            print(f"  #{lead['id']} {lead['name']} <{lead['email']}> ciudad={lead.get('city') or '-'}")
+        return 0
+    out = process_new_leads(cfg, db, limit=args.limit)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_enviar_propuesta(args):
+    from . import proposals
+    cfg = load_config()
+    db = Database()
+    out = proposals.send_approved(cfg, db, args.proposal_id, args.email.strip())
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0 if out.get("status") == "sent" or out.get("ok") else 1
+
+
 def cmd_serve(args):
     from .server import main as serve_main
     serve_main(port=args.port)
@@ -212,6 +236,15 @@ def main(argv=None):
     p.add_argument("--check", dest="check_only", action="store_true",
                    help="Solo verifica requisitos, no ejecuta nada")
     p.set_defaults(func=cmd_activate)
+    p = sub.add_parser("captacion", help="Outreach 1:1 a leads OSM con email real (tope diario, sin duplicados)")
+    p.add_argument("--check", dest="check_only", action="store_true",
+                   help="Solo lista quién sería contactado, no envía")
+    p.add_argument("--limit", type=int, default=10)
+    p.set_defaults(func=cmd_captacion)
+    p = sub.add_parser("enviar-propuesta", help="Envía una propuesta APROBADA al correo del cliente (Message-ID + etiqueta WORKERIA)")
+    p.add_argument("proposal_id", type=int)
+    p.add_argument("email")
+    p.set_defaults(func=cmd_enviar_propuesta)
     p = sub.add_parser("serve", help="Panel de control")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=cmd_serve)

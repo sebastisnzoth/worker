@@ -284,6 +284,9 @@ class Database:
         self._add_column_if_missing("orders", "source", "TEXT DEFAULT 'portal'")  # portal|portal_cloud|direct|platform
         self._add_column_if_missing("orders", "cloud_id", "TEXT")         # id en Supabase (si llegó por el portal HTTPS)
         self._add_column_if_missing("negotiations", "intent", "TEXT")     # accept|counter|question|unsubscribe|unknown
+        self._add_column_if_missing("negotiations", "client_email", "TEXT")  # remitente real (para responder con evidencia)
+        self._add_column_if_missing("leads", "email", "TEXT")              # etiqueta OSM email/contact:email (NUNCA inventado)
+        self._add_column_if_missing("outreach_log", "message_id", "TEXT")  # Message-ID del envío (identificador de conversación)
         conn.commit()
 
     def _add_column_if_missing(self, table, column, ddl):

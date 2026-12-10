@@ -82,6 +82,10 @@ def fetch_osm_leads(area=DEFAULT_QUERY_AREA, categories=None, limit=60, timeout=
                 cat = k
                 break
         addr = " ".join(filter(None, [tags.get("addr:street"), tags.get("addr:housenumber")]))
+        # Email SOLO si la etiqueta pública OSM lo declara (nunca inventado)
+        email = (tags.get("contact:email") or tags.get("email") or tags.get("e-mail") or "").strip().lower()
+        if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            email = ""
         leads.append({
             "source": "osm",
             "ref": f"osm/{el.get('type','node')}/{el.get('id')}",
@@ -89,6 +93,7 @@ def fetch_osm_leads(area=DEFAULT_QUERY_AREA, categories=None, limit=60, timeout=
             "category": cat or "negocio",
             "phone": tags.get("contact:phone") or tags.get("phone"),
             "website": "",
+            "email": email or None,
             "address": addr or None,
             "city": area,
             "lat": el.get("lat") or (el.get("center") or {}).get("lat"),
@@ -105,11 +110,11 @@ def store_leads(db, leads):
         try:
             db.execute(
                 """INSERT OR IGNORE INTO leads
-                   (source, ref, name, category, phone, website, address, city, lat, lon, evidence, digital_need)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   (source, ref, name, category, phone, website, address, city, lat, lon, evidence, digital_need, email)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (lead["source"], lead["ref"], lead["name"], lead["category"], lead["phone"],
                  lead["website"], lead["address"], lead["city"], lead["lat"], lead["lon"],
-                 lead["evidence"], lead["digital_need"]))
+                 lead["evidence"], lead["digital_need"], lead.get("email")))
             inserted += 1
         except Exception:
             pass

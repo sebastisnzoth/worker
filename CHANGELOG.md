@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.2.2] — 2026-12-10
+
+Canal comercial WORKERIA end-to-end: envío, respuesta vinculada, negociación, anticipo PayPal por email y entrega — siempre dentro de la etiqueta IMAP `WORKERIA`; tu correo personal jamás se abre.
+
+### Añadido
+- **`scripts/conectar-gmail.command`**: configura el correo comercial (p. ej. sebastianzoth@gmail.com) verificando IMAP+SMTP antes de guardar; crea/confirma la etiqueta IMAP `WORKERIA`; entrada de contraseña de aplicación **oculta**; guarda en `config.local.json` (gitignored) con `auto_send=false` y `daily_cap=10`. `scripts/gmail.command` queda como alias retrocompatible.
+- **Etiquetado obligatorio del canal**: cada mensaje saliente lleva `X-WORKERIA: 1` y Message-ID `<wkr-…@worker.local>` persistido en `outreach_log.message_id`; copia best-effort a la etiqueta `WORKERIA`. `check_replies` ahora abre **solo** la etiqueta `WORKERIA` (la crea si falta y sale limpio); jamás abre INBOX.
+- **Captación 1:1 de leads con email real (OSM)**: `search/osm.py` captura `contact:email`/`email` SOLO cuando OSM los publica (nunca inventados, validados por regex) en `leads.email`; `leads_outreach.py` contacta con mensaje personalizado por `digital_need`, dedup 30 días, respeta supresiones y tope diario, marca `leads.status='contacted'`. Corre en cada ciclo del motor y por CLI (`agent.py captacion [--check]`).
+- **Envío de propuestas aprobadas**: `proposals.send_approved` + CLI `agent.py enviar-propuesta <id> <email>` + panel: al aprobar una propuesta con `email` indicado, se envía y se registra `proposals.external_id = Message-ID` con evidencia en `activity`.
+- **Aprobación de negociación ahora ejecuta**: `POST /api/negotiation/<id>/approve` — si la negociación tiene pedido asociado (aceptación detectada), WORKER genera la solicitud de **anticipo PayPal 50%** (`create_deposit_request`) y **la envía por email al cliente** con el link; si no, envía el borrador aprobado. Sin mostrar el cuerpo sin aprobación.
+- **CLI**: `captacion`, `enviar-propuesta`. Migración idempotente: `negotiations.client_email`, `leads.email`, `outreach_log.message_id`.
+- **Límites duros del canal**: máx. 10 contactos comerciales/día (tope compartido), sin duplicados (30 días), supresiones, pie de baja, `auto_send=false` por defecto — cada envío requiere tu aprobación hasta que autorices lo contrario.
+- **Docs**: `docs/CANAL_COMERCIAL.md` (alcance, conexión, límites, flujo completo, honestidad). Tests: `tests/test_v122.py` (7 casos: etiqueta/INBOX jamás abierta, Message-ID+label, captación con dedup, evidencia de envío, registro de `client_email`).
+
+### Honestidad
+- Requiere `scripts/conectar-gmail.command` en tu Mac + tu app password de Google; hasta entonces todo es dry-run y nada se envía.
+- OSM rara vez publica emails: la captación real será baja — es el precio de no inventar datos.
+- USD 0 cobrados; la solicitud de anticipo va con PayPal sandbox hasta tu verificación + `production_approved=true`.
+- Catalina real, 2FA/app password y comportamiento de etiqueta en Gmail en vivo siguen sin probar end-to-end.
+
 ## [1.2.1] — 2026-12-10
 
 Activación comercial definitiva sobre v1.2.0 (todo sigue local en tu Mac; sin Supabase).
