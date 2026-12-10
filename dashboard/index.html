@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WORKER — Sistema Autónomo de Ingresos</title>
+<style>
+:root{--bg:#070b10;--panel:#0d141d;--panel2:#101a26;--line:#1c2a3a;--txt:#e8eef4;--mut:#7e93a9;
+--ok:#22c55e;--info:#38bdf8;--warn:#f59e0b;--err:#ef4444;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--txt);font-size:14px}
+.wrap{max-width:1280px;margin:0 auto;padding:18px 16px 60px}
+header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;padding:6px 0 14px;border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:12px;align-items:center}
+.logo{width:46px;height:46px;border-radius:12px;background:linear-gradient(135deg,#22c55e,#0ea5e9);display:grid;place-items:center;font-weight:900;color:#03130b;font-size:15px;letter-spacing:.5px}
+h1{font-size:19px;margin:0;letter-spacing:-.02em}
+.sub{color:var(--mut);font-size:12px}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--txt);padding:9px 13px;border-radius:10px;cursor:pointer;font-weight:600;font-size:13px}
+.btn:hover{border-color:#2f435c}
+.btn-primary{background:var(--ok);border-color:var(--ok);color:#04120a}
+.btn-danger{background:#2a0e0e;border-color:#7f1d1d;color:#fca5a5}
+.btn-danger:hover{background:#3b1414}
+.btn-warn{background:#2a2008;border-color:#78350f;color:#fcd34d}
+.btn-sm{padding:5px 9px;font-size:12px;border-radius:8px}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;margin-top:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.s3{grid-column:span 3}.s4{grid-column:span 4}.s6{grid-column:span 6}.s7{grid-column:span 7}.s8{grid-column:span 8}.s12{grid-column:span 12}
+@media(max-width:1000px){.s3,.s4,.s6,.s7,.s8{grid-column:span 12}}
+.label{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.09em}
+.big{font-size:25px;font-weight:800;margin:6px 0 2px;letter-spacing:-.02em}
+.small{color:var(--mut);font-size:12px}
+.bar{height:12px;background:#060d14;border:1px solid var(--line);border-radius:99px;overflow:hidden;margin-top:10px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#38bdf8);width:0;transition:width .8s}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:11px;border:1px solid var(--line);background:var(--panel2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mut);display:inline-block}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.err{background:var(--err)}.dot.info{background:var(--info)}
+.agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
+.agent{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:8px 10px}
+.agent b{font-size:12px}
+.agent .role{font-size:10px;color:var(--mut);margin:2px 0 4px}
+.agent .lr{font-size:10px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-size:10.5px;text-transform:uppercase;letter-spacing:.07em}
+a{color:var(--info);text-decoration:none}
+input,select{background:#060d14;border:1px solid var(--line);color:var(--txt);padding:9px 11px;border-radius:9px;width:100%;font-size:13px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.form .full{grid-column:span 2}
+.proposal{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:10px 12px;margin-top:10px}
+.proposal pre{white-space:pre-wrap;font-family:inherit;font-size:12px;line-height:1.55;margin:8px 0 0;color:#cdd9e5}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.between{justify-content:space-between}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:11px}
+.activity{max-height:260px;overflow:auto}
+.activity .item{padding:6px 0;border-bottom:1px solid #14202e;font-size:12px}
+.activity .item b{color:var(--info)}
+.lvl-error{color:#fca5a5}.lvl-warn{color:#fcd34d}.lvl-success{color:#86efac}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#0f1f16;border:1px solid #14532d;color:#bbf7d0;padding:10px 16px;border-radius:10px;font-size:13px;display:none;z-index:50}
+.emergency-bar{display:none;background:#2a0e0e;border:1px solid #7f1d1d;color:#fecaca;padding:10px 14px;border-radius:10px;margin-top:12px;font-weight:600}
+h2{font-size:14px;margin:0 0 2px;letter-spacing:-.01em}
+.section-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.scroll{max-height:340px;overflow:auto}
+.tag{font-size:10px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--mut)}
+.empty{color:var(--mut);font-size:12px;padding:10px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="brand">
+    <div class="logo">WRK</div>
+    <div>
+      <h1>WORKER — Sistema Autónomo de Ingresos</h1>
+      <div class="sub">Meta: <b style="color:#fff">USD 2.000 / mes</b> · 14 agentes · búsqueda real · cobros verificados · presupuesto <b>USD 0</b></div>
+    </div>
+  </div>
+  <div class="row">
+    <button class="btn btn-primary" id="runBtn">▶ Ejecutar ciclo</button>
+    <button class="btn" id="refreshBtn">↻ Actualizar</button>
+    <button class="btn btn-danger" id="stopBtn">■ PARADA DE EMERGENCIA</button>
+  </div>
+</header>
+
+<div class="emergency-bar" id="emergencyBar">🚨 PARADA DE EMERGENCIA ACTIVA — todas las acciones autónomas están detenidas. <button class="btn btn-sm btn-warn" id="releaseBtn" style="margin-left:10px">Liberar</button></div>
+
+<!-- Modo operativo -->
+<div class="card" style="margin-top:14px">
+  <div class="section-head"><div><h2>Modo comercial</h2><div class="small">Supervisado = aprobás todo · Autónomo = ejecuta dentro de políticas (USD 0, piso de precio, sin contratos sobre el límite) · Pausado = solo diagnóstico</div></div><span class="pill" id="modePill">…</span></div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn" id="modeSupervised">Supervisado</button>
+    <button class="btn btn-warn" id="modeAutonomous">Autónomo bajo políticas</button>
+    <button class="btn btn-danger" id="modePaused">Pausado</button>
+  </div>
+</div>
+
+<!-- ACTIVAR OPERACIÓN COMERCIAL -->
+<div class="card" style="margin-top:14px;border-color:#166534;box-shadow:0 0 0 1px #166534 inset">
+  <div class="section-head"><div><h2>⚡ ACTIVAR OPERACIÓN COMERCIAL</h2><div class="small">Verifica requisitos (modo, cobros, email, IA, oportunidades) y ejecuta el circuito bajo políticas autorizadas. Contratos/gastos/precios bajo el piso siguen pidiendo tu aprobación.</div></div><span class="pill" id="activatePill">verificando…</span></div>
+  <div id="activateBlockers" class="small" style="margin-top:8px;color:#f87171;white-space:pre-line"></div>
+  <div id="activateNotes" class="small" style="margin-top:6px;color:#86efac;white-space:pre-line"></div>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" id="activateBtn" style="background:#16a34a;border-color:#15803d;font-weight:700">⚡ ACTIVAR OPERACIÓN COMERCIAL</button>
+    <button class="btn btn-sm" id="activateCheckBtn">🔍 Verificar requisitos</button>
+  </div>
+  <div id="activateResult" class="small" style="margin-top:8px"></div>
+</div>
+
+
+<!-- FUNNEL COMERCIAL REAL (evidencia externa — cero simulaciones) -->
+<div class="card" style="margin-top:14px;border-color:#0c4a6e">
+  <div class="section-head"><div><h2>📊 FUNNEL COMERCIAL REAL</h2><div class="small">Métricas leídas de SQLite. Una postulación cuenta como ENVIADA únicamente con evidencia externa (bid id de Freelancer o Message-ID del correo). Todo lo demás queda como pendiente o bloqueado — nunca como éxito.</div></div></div>
+  <div class="grid" style="margin-top:8px">
+    <div class="card s3"><div class="label">Proyectos encontrados</div><div class="big" id="fnFound">0</div></div>
+    <div class="card s3"><div class="label">Postulaciones enviadas</div><div class="big" id="fnBids">0</div><div class="small" id="fnBidsSub">con bid id</div></div>
+    <div class="card s3"><div class="label">Propuestas email enviadas</div><div class="big" id="fnEmail">0</div><div class="small">con Message-ID</div></div>
+    <div class="card s3"><div class="label">Clientes contactados</div><div class="big" id="fnContacted">0</div></div>
+    <div class="card s3"><div class="label">Respuestas recibidas</div><div class="big" id="fnReplies">0</div><div class="small" id="fnAccepts">0 aceptaciones</div></div>
+    <div class="card s3"><div class="label">Contratos conseguidos</div><div class="big" id="fnContracts">0</div></div>
+    <div class="card s3"><div class="label">Trabajos completados</div><div class="big" id="fnJobs">0</div></div>
+    <div class="card s3"><div class="label">Entregas efectivas</div><div class="big" id="fnDeliveries">0</div></div>
+    <div class="card s3"><div class="label">Cobrado REAL verificado</div><div class="big" id="fnCollected">USD 0</div><div class="small" id="fnCollectedSub">0 cobros</div></div>
+  </div>
+  <div class="row" style="margin-top:8px;gap:16px">
+    <div class="small">⏳ Pendientes: <b id="fnPending">0</b> aprobadas sin enviar · <b id="fnUncertain">0</b> ambiguas (NO reintentar) · <b id="fnApproval">0</b> en aprobación</div>
+  </div>
+  <div id="fnBlockers" class="small" style="margin-top:6px;color:#f87171;white-space:pre-line"></div>
+  <div id="fnEvidence" class="small" style="margin-top:6px"></div>
+</div>
+
+<!-- KPIs -->
+<div class="grid">
+  <div class="card s3"><div class="label">Progreso hacia la meta</div><div class="big" id="kPct">0%</div><div class="bar"><i id="kBar"></i></div><div class="small" id="kRemain">Faltan USD 2.000</div></div>
+  <div class="card s3"><div class="label">Ingresos brutos</div><div class="big" id="kUsd">USD 0</div><div class="small" id="kVerify">Verificados: USD 0</div><div class="small" id="kFx">R$ 0 · ARS 0</div></div>
+  <div class="card s3"><div class="label">Contratos activos</div><div class="big" id="kContracts">0</div><div class="small">Clientes: <span id="kClients">0</span> · Entregados: <span id="kDelivered">0</span></div></div>
+  <div class="card s3"><div class="label">Autorizaciones pendientes</div><div class="big" id="kAuth">0</div><div class="small">Las propuestas y acciones sensibles esperan tu aprobación</div></div>
+</div>
+<div class="grid">
+  <div class="card s4" style="border-color:#14532d"><div class="label">💰 Cobrado REAL (verificado)</div><div class="big" id="kReal">USD 0</div><div class="small" id="kRealSub">0 cobros — objetivo con dinero real</div></div>
+  <div class="card s4" style="border-color:#78350f"><div class="label">⏳ Pendiente de verificar</div><div class="big" id="kPending">USD 0</div><div class="small" id="kPendingSub">0 movimientos sin confirmar</div></div>
+  <div class="card s4" style="border-color:#0c4a6e"><div class="label">🧪 Sandbox (pruebas, NO dinero)</div><div class="big" id="kSandbox">USD 0</div><div class="small" id="kSandboxSub">0 transacciones de prueba</div></div>
+</div>
+
+<div class="grid">
+
+  <!-- IA -->
+  <div class="card s4">
+    <div class="section-head"><div><h2>Conexión con IA (FreeLLMAPI)</h2><div class="small">http://127.0.0.1:3001/v1 — modelos gratuitos únicamente</div></div><span class="pill" id="aiPill"><span class="dot" id="aiDot"></span><span id="aiStatus">verificando…</span></span></div>
+    <div class="small" id="aiDetail" style="margin-top:6px">—</div>
+    <div class="small" style="margin-top:6px">Modelo elegido (gratuito): <b id="aiModel">—</b></div>
+    <div class="small" style="margin-top:2px">Modelos detectados: <span id="aiCount">0</span></div>
+    <div class="row" style="margin-top:10px"><button class="btn btn-sm" id="diagnoseBtn">🩺 Diagnóstico completo</button></div>
+    <div id="aiHint" class="small" style="margin-top:8px;color:#fcd34d;display:none"></div>
+    <div class="form" style="margin-top:10px">
+      <div class="full"><input id="aiKey" placeholder="Pegar clave de FreeLLMAPI (se guarda en config.local.json, nunca en GitHub)"></div>
+      <div class="full"><button class="btn btn-sm btn-primary" id="aiConnectBtn" style="width:100%">Guardar clave y reconectar</button></div>
+    </div>
+  </div>
+
+  <!-- Agentes -->
+  <div class="card s8">
+    <div class="section-head"><div><h2>Los 14 agentes</h2><div class="small">Estado real según su última actividad registrada</div></div></div>
+    <div class="agents" id="agentsGrid"></div>
+  </div>
+
+  <!-- Oportunidades -->
+  <div class="card s8">
+    <div class="section-head"><div><h2>Oportunidades reales encontradas</h2><div class="small" id="sourcesLine">Fuentes: —</div></div><span class="pill info" id="oppsCount">0</span></div>
+    <div class="small" id="sourceErrors" style="color:#fcd34d;margin-bottom:6px"></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Fuente</th><th>Trabajo</th><th>Presup.</th><th>Score</th><th>Estado</th><th></th></tr></thead>
+        <tbody id="oppsBody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="oppsEmpty">Sin oportunidades todavía. Tocá “Ejecutar ciclo” — SCOUT consulta Remote OK, Remotive, Arbeitnow y We Work Remotely en vivo.</div>
+  </div>
+
+  <!-- Ingresos -->
+  <div class="card s4">
+    <div class="section-head"><div><h2>Cobros y contabilidad (USD · BRL · ARS)</h2><div class="small" id="ratesLine">Cotización: —</div></div></div>
+    <div class="form">
+      <div><input id="amt" type="number" min="0" step="0.01" placeholder="Monto USD"></div>
+      <div><select id="plat"><option>workana</option><option>upwork</option><option>fiverr</option><option>freelancer</option><option>stripe</option><option>mercadopago_pix</option><option>paypal</option><option>manual</option></select></div>
+      <div class="full"><input id="desc" placeholder="Descripción del cobro"></div>
+      <div class="full"><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="verified" style="width:auto"> Marcar como verificado (ya lo vi acreditado en la plataforma)</label></div>
+      <div class="full"><button class="btn btn-sm btn-primary" id="addEarningBtn" style="width:100%">+ Registrar ingreso</button></div>
+    </div>
+    <div class="small" id="ledgerSummary" style="margin-top:8px"></div>
+    <div id="ledgerList" class="scroll" style="margin-top:8px"></div>
+  </div>
+
+  <!-- Propuestas -->
+  <div class="card s12">
+    <div class="section-head"><div><h2>Propuestas comerciales</h2><div class="small">Nada se envía sin tu aprobación. Copiá, revisá, enviá desde tu cuenta y marcalo acá.</div></div><span class="pill info" id="propsCount">0</span></div>
+    <div id="proposalsList"></div>
+    <div class="empty" id="propsEmpty">Sin propuestas todavía. Ejecutá un ciclo.</div>
+  </div>
+
+  <!-- Contratos y clientes -->
+  <div class="card s6">
+    <div class="section-head"><div><h2>Contratos</h2><div class="small">Registrados al marcar una propuesta como “aceptada”</div></div></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Cliente</th><th>Trabajo</th><th>USD</th><th>Estado</th></tr></thead><tbody id="contractsBody"></tbody></table></div>
+    <div class="empty" id="contractsEmpty">Sin contratos aún — es normal al principio.</div>
+  </div>
+  <div class="card s6">
+    <div class="section-head"><div><h2>Entregables producidos</h2><div class="small">Archivos reales en data/deliverables/</div></div></div>
+    <div class="scroll" id="deliverablesList"></div>
+    <div class="empty" id="deliverablesEmpty">Sin entregables todavía.</div>
+  </div>
+
+  <!-- Captación directa y pedidos del portal -->
+  <div class="card s4">
+    <div class="section-head"><div><h2>Captación directa (HUNTER)</h2><div class="small">Negocios sin sitio web vía OpenStreetMap — evidencia verificable</div></div><button class="btn btn-sm btn-primary" id="hunterBtn">Buscar</button></div>
+    <div class="scroll" id="leadsList"></div>
+    <div class="empty" id="leadsEmpty">Sin leads todavía. Tocá “Buscar” — HUNTER consulta Overpass API.</div>
+  </div>
+  <div class="card s4">
+    <div class="section-head"><div><h2>Pedidos del portal</h2><div class="small"><a href="/portal" target="_blank" rel="noopener">Ver portal público ↗</a> · conciliación con el libro mayor</div></div></div>
+    <div class="scroll" id="ordersList"></div>
+    <div class="small" id="reconLine" style="margin-top:8px"></div>
+    <div class="empty" id="ordersEmpty">Sin pedidos todavía. Compartí /portal en tu perfil o bio.</div>
+  </div>
+  <div class="card s4">
+    <div class="section-head"><div><h2>Entregas efectivas</h2><div class="small">Enlaces privados /deliver/&lt;token&gt; — evidencia de entrega</div></div></div>
+    <div class="scroll" id="deliveriesList"></div>
+    <div class="empty" id="deliveriesEmpty">Sin entregas registradas.</div>
+  </div>
+
+  <!-- Autorizaciones pendientes -->
+  <div class="card s6">
+    <div class="section-head"><div><h2>Autorizaciones pendientes</h2><div class="small">Operaciones sensibles que esperan tu decisión</div></div></div>
+    <div id="authsList"></div>
+    <div class="empty" id="authsEmpty">Nada pendiente de autorización.</div>
+  </div>
+
+  <!-- Actividad -->
+  <div class="card s6">
+    <div class="section-head"><div><h2>Registro de actividad</h2><div class="small">Lo último que hicieron los agentes</div></div></div>
+    <div class="activity" id="activityList"></div>
+  </div>
+
+</div>
+
+<div class="small" style="margin-top:22px;line-height:1.7;border-top:1px solid var(--line);padding-top:12px">
+  <b>WORKER v1.2.0</b> — Ningún agente puede retirar ni transferir fondos. Ninguna propuesta se envía sin tu aprobación.
+  Ningún ingreso se cuenta como cobrado hasta estar verificado. Presupuesto inicial: <b>USD 0</b>.
+  Las cotizaciones y los trabajos encontrados dependen de fuentes externas y de tu conexión a Internet.
+  Limitaciones actuales documentadas en <code>docs/LIMITACIONES.md</code>.
+</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmtUsd = n => 'USD ' + Number(n||0).toLocaleString('es-AR',{maximumFractionDigits:2});
+const fmtBrl = n => 'R$ ' + Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:2});
+const fmtArs = n => '$ ' + Number(n||0).toLocaleString('es-AR',{maximumFractionDigits:0});
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; setTimeout(()=>t.style.display='none',3000); }
+async function api(path, method='GET', body){
+  const r = await fetch(path, {method, headers:{'Content-Type':'application/json'}, body: body?JSON.stringify(body):undefined});
+  return r.json();
+}
+
+function agentDot(status){ return status==='ok'?'ok':status==='warn'?'warn':status==='error'?'err':''; }
+
+async function load(){
+  let s;
+  try{ s = await api('/api/state'); }catch(e){ toast('No se pudo cargar el estado'); return; }
+  renderMode(s);
+
+  // Emergencia
+  $('emergencyBar').style.display = s.emergency_stop ? 'block' : 'none';
+
+  // KPIs
+  const f = s.finance || {};
+  $('kPct').textContent = (f.progress_pct ?? 0) + '%';
+  $('kBar').style.width = (f.progress_pct ?? 0) + '%';
+  $('kRemain').textContent = 'Faltan ' + fmtUsd(f.remaining_usd ?? 2000) + ' en cobros REALES verificados';
+  $('kUsd').textContent = fmtUsd(f.income_usd);
+  $('kVerify').textContent = 'Verificados: ' + fmtUsd(f.verified_income_usd) + ' (' + (f.verified_count||0) + ' cobros · ' + (f.unverified_count||0) + ' sin verificar)';
+  $('kFx').textContent = fmtBrl(f.income_brl) + ' · ' + fmtArs(f.income_ars);
+  $('ledgerSummary').innerHTML = 'Comisiones: ' + fmtUsd(f.fees_usd) + ' · Gastos: ' + fmtUsd(f.expenses_usd) + ' · <b>Neto: ' + fmtUsd(f.net_usd) + '</b>';
+  $('kAuth').textContent = (s.authorizations||[]).length;
+  $('kReal').textContent = fmtUsd(f.real_collected_usd);
+  $('kRealSub').textContent = (f.real_collected_count||0) + ' cobros verificados (esto mueve la barra de progreso)';
+  $('kPending').textContent = fmtUsd(f.pending_usd);
+  $('kPendingSub').textContent = (f.pending_count||0) + ' movimientos sin confirmar';
+  $('kSandbox').textContent = fmtUsd(f.sandbox_usd);
+  $('kSandboxSub').textContent = (f.sandbox_count||0) + ' transacciones de prueba (no cuentan)';
+
+
+  // FUNNEL COMERCIAL REAL
+  const fn = s.funnel || {};
+  $('fnFound').textContent = fn.projects_found ?? 0;
+  $('fnBids').textContent = fn.bids_sent ?? 0;
+  $('fnEmail').textContent = fn.proposals_email_sent ?? 0;
+  $('fnContacted').textContent = fn.clients_contacted ?? 0;
+  $('fnReplies').textContent = fn.replies_received ?? 0;
+  $('fnAccepts').textContent = (fn.acceptances ?? 0) + ' aceptaciones';
+  $('fnContracts').textContent = fn.contracts_won ?? 0;
+  $('fnJobs').textContent = fn.jobs_completed ?? 0;
+  $('fnDeliveries').textContent = fn.deliveries ?? 0;
+  $('fnCollected').textContent = fmtUsd(fn.collected_real_usd ?? 0);
+  $('fnCollectedSub').textContent = (fn.collected_real_count ?? 0) + ' cobros reales (sandbox: ' + fmtUsd(fn.collected_sandbox_usd ?? 0) + ' · ' + (fn.collected_sandbox_count ?? 0) + ' tx)';
+  $('fnPending').textContent = fn.approved_unsent ?? 0;
+  $('fnUncertain').textContent = fn.uncertain ?? 0;
+  $('fnApproval').textContent = fn.proposals_pending ?? 0;
+  const fb = (s.funnel_blockers || []);
+  $('fnBlockers').textContent = fb.length ? ('⛔ Bloqueos por canal:\n· ' + fb.map(b => b.channel + ': ' + b.blocker).join('\n· ')) : '';
+  const ev = (s.funnel_evidence || []);
+  $('fnEvidence').innerHTML = ev.length
+    ? ('<b>Evidencia externa:</b><br>' + ev.map(e => '#' + e.proposal_id + ' · <span class="tag">' + esc(e.source||'email') + '</span> ' + esc(e.external_id) + (e.sent_at ? ' · ' + esc(e.sent_at) : '')).join('<br>'))
+    : '<span class="small">Sin envíos verificados todavía — nada cuenta como enviado sin external_id.</span>';
+
+  // IA
+  const ai = s.ai || {};
+  $('aiDot').className = 'dot ' + (ai.reachable ? 'ok' : 'err');
+  $('aiStatus').textContent = ai.reachable ? 'conectada' : 'sin conexión';
+  $('aiDetail').textContent = ai.reachable
+    ? ('Endpoint responde · autenticado: ' + (ai.authenticated ? 'sí' : 'no'))
+    : 'FreeLLMAPI no responde en ' + (ai.base_url||'');
+  $('aiModel').textContent = ai.selected_model || '— (sin modelos gratuitos disponibles)';
+  $('aiCount').textContent = (ai.models||[]).length + ' (' + (ai.free_models||[]).length + ' gratuitos)';
+  const hint = $('aiHint');
+  if(ai.hint){ hint.style.display='block'; hint.textContent = '⚠ ' + ai.hint; } else { hint.style.display='none'; }
+
+  // Agentes
+  $('agentsGrid').innerHTML = (s.agents||[]).map(a => `
+    <div class="agent">
+      <div class="row between"><b>${esc(a.name)}</b><span class="dot ${agentDot(a.status)}"></span></div>
+      <div class="role">${esc(a.role)}</div>
+      <div class="lr" title="${esc(a.last && a.last.message)}">${a.last && a.last.message ? esc(a.last.message) : 'sin actividad aún'}</div>
+    </div>`).join('');
+
+  // Oportunidades
+  const opps = s.opportunities || [];
+  $('oppsCount').textContent = opps.length + ' halladas';
+  $('oppsEmpty').style.display = opps.length ? 'none' : 'block';
+  const rates = (f.rates) || {};
+  $('ratesLine').textContent = rates.BRL ? `1 USD = R$ ${Number(rates.BRL).toFixed(2)} · ARS ${Number(rates.ARS).toLocaleString('es-AR')} (${rates.verified ? 'verificada' : 'referencia'}: ${rates.source||''} · ${rates.date||''})` : 'Cotización no disponible';
+  const src = s.sources || {};
+  $('sourcesLine').textContent = 'Fuentes consultadas: ' + (src.sources ? src.sources.join(', ') : '—') + (src.errors ? ' · errores: ' + src.errors : '');
+  $('oppsBody').innerHTML = opps.map(o => `
+    <tr>
+      <td><span class="tag">${esc(o.source)}</span></td>
+      <td><div>${esc(o.title)}</div><a href="${esc(o.url)}" target="_blank" rel="noopener noreferrer" style="font-size:11px">${esc((o.url||'').slice(0,90))}</a></td>
+      <td>${o.budget_usd ? fmtUsd(o.budget_usd) : esc(o.budget_raw||'s/d')}</td>
+      <td><b>${o.score ?? '—'}</b></td>
+      <td><span class="tag">${esc(o.status)}</span>${o.is_freelance ? '' : ' <span class="tag">empleo</span>'}</td>
+      <td><a class="btn btn-sm" href="${esc(o.url)}" target="_blank" rel="noopener noreferrer">Ver ↗</a></td>
+    </tr>`).join('');
+
+  // Propuestas
+  const props = s.proposals || [];
+  $('propsCount').textContent = props.length + ' propuestas';
+  $('propsEmpty').style.display = props.length ? 'none' : 'block';
+  $('proposalsList').innerHTML = props.map(p => `
+    <div class="proposal">
+      <div class="row between">
+        <div><b>${esc(p.opportunity_title||('Propuesta #'+p.id))}</b>
+          <div class="small">${esc(p.source||'')} · ${esc((p.lang||'').toUpperCase())} · ${esc(p.status)} · <a href="${esc(p.opportunity_url||'#')}" target="_blank" rel="noopener noreferrer">ver aviso ↗</a></div></div>
+        <div class="row">
+          <button class="btn btn-sm" onclick="copyText(${p.id})">📋</button>
+          ${p.status==='pending_approval' ? `<button class="btn btn-sm btn-primary" onclick="act(${p.id},'approve')">Aprobar</button><button class="btn btn-sm btn-danger" onclick="act(${p.id},'reject')">Rechazar</button>` : ''}
+          ${p.status==='approved' ? `<button class="btn btn-sm" title="Sin evidencia externa — no cuenta como postulación enviada en el funnel" onclick="act(${p.id},'sent')">Marcar enviada (sin evidencia)</button>` : ''}
+          ${p.status==='sent' ? `<button class="btn btn-sm btn-primary" onclick="act(${p.id},'accept')">Cliente aceptó 🎉</button>` : ''}
+        </div>
+      </div>
+      <pre id="prop-${p.id}">${esc(p.text)}</pre>
+    </div>`).join('');
+  window._props = props;
+
+  // Contratos
+  const contracts = s.contracts || [];
+  const delivered = contracts.filter(c => c.status === 'delivered' || c.status === 'paid').length;
+  $('kContracts').textContent = contracts.filter(c => c.status === 'active' || c.status === 'delivered').length;
+  $('kDelivered').textContent = delivered;
+  $('kClients').textContent = (s.clients||[]).length;
+  $('contractsEmpty').style.display = contracts.length ? 'none' : 'block';
+  $('contractsBody').innerHTML = contracts.map(c => `
+    <tr><td>${c.id}</td><td>${esc(c.client_name||'—')}</td><td>${esc(c.title||'')}</td><td>${fmtUsd(c.amount_usd)}</td><td><span class="tag">${esc(c.status)}</span></td></tr>`).join('');
+
+  // Entregables
+  const dels = s.deliverables || [];
+  $('deliverablesEmpty').style.display = dels.length ? 'none' : 'block';
+  $('deliverablesList').innerHTML = dels.map(d => `
+    <div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line)">
+      <span class="mono">${esc(d.name)}</span>
+      <span class="small">${(d.size/1024).toFixed(1)} KB · <button class="btn btn-sm" onclick="viewDeliverable('${esc(d.name)}')">Ver</button></span>
+    </div>`).join('');
+
+  // Ledger
+  const ledger = s.ledger || [];
+  $('ledgerList').innerHTML = ledger.length ? ledger.map(l => `
+    <div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">
+      <b>${l.kind === 'income' ? '+' : '−'} ${fmtUsd(l.amount_usd)}</b>
+      ${l.verified ? '<span class="tag" style="color:#86efac;border-color:#14532d">verificado</span>' : '<span class="tag">por verificar</span>'}
+      <span class="small">${esc(l.platform||'')} · ${esc(l.description||'')}</span>
+    </div>`).join('') : '<div class="empty">Sin movimientos todavía.</div>';
+
+  // Autorizaciones
+  const auths = s.authorizations || [];
+  $('authsEmpty').style.display = auths.length ? 'none' : 'block';
+  $('authsList').innerHTML = auths.map(a => `
+    <div class="proposal">
+      <div class="row between"><div><b>${esc(a.kind)}</b><div class="small">${esc(a.summary)} · pedido por ${esc(a.requested_by||'?')}</div></div>
+        <div class="row"><button class="btn btn-sm btn-primary" onclick="decide(${a.id},'approve')">Aprobar</button><button class="btn btn-sm btn-danger" onclick="decide(${a.id},'reject')">Rechazar</button></div></div>
+    </div>`).join('');
+
+  // Leads HUNTER
+  const leads = s.leads || [];
+  $('leadsEmpty').style.display = leads.length ? 'none' : 'block';
+  $('leadsList').innerHTML = leads.map(l => `
+    <div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">
+      <div><b>${esc(l.name)}</b> <span class="tag">${esc(l.category||'negocio')}</span></div>
+      <div class="small">${esc(l.address||'')} ${l.phone ? '· ' + esc(l.phone) : ''}</div>
+      <a href="${esc(l.evidence)}" target="_blank" rel="noopener noreferrer" style="font-size:11px">evidencia OSM ↗</a>
+    </div>`).join('');
+
+  // Pedidos del portal
+  const orders = s.orders || [];
+  $('ordersEmpty').style.display = orders.length ? 'none' : 'block';
+  $('ordersList').innerHTML = orders.map(o => `
+    <div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">
+      <div class="row between"><b>${esc(o.public_id)}</b><span class="tag">${esc(o.status)}</span></div>
+      <div class="small">${esc(o.title||'')} · ${fmtUsd(o.amount_usd)} · anticipo ${fmtUsd((o.amount_usd||0)*(o.deposit_pct||0.5))}</div>
+      <div class="small">${esc(o.client_name||'')} ${o.client_email ? '· ' + esc(o.client_email) : ''}</div>
+    </div>`).join('');
+  const rec = s.reconciliation || {};
+  $('reconLine').innerHTML = rec.ledger_income_usd != null
+    ? `Conciliación: libro mayor ${fmtUsd(rec.ledger_income_usd)} vs pedidos completados ${fmtUsd(rec.orders_completed_usd)} — <b>${esc(rec.ledger_vs_orders >= 0 ? 'cuadrado o superávit' : 'revisar')}</b> (dif. ${fmtUsd(Math.abs(rec.ledger_vs_orders||0))})`
+    : '';
+
+  // Entregas efectivas
+  const deliveries = s.deliveries || [];
+  $('deliveriesEmpty').style.display = deliveries.length ? 'none' : 'block';
+  $('deliveriesList').innerHTML = deliveries.map(d => `
+    <div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">
+      <div><b>#${d.id}</b> <span class="tag">${esc(d.method)}</span> <span class="small">${esc(d.note||'')}</span></div>
+      ${d.token ? `<button class="btn btn-sm" onclick="copyLink('/deliver/${esc(d.token)}')">Copiar enlace</button>` : ''}
+    </div>`).join('');
+
+  // Actividad
+  $('activityList').innerHTML = (s.activity||[]).map(a => `
+    <div class="item"><b>${esc(a.agent)}</b> <span class="lvl-${esc(a.level)}">${esc(a.level)}</span> — ${esc(a.message)} <div class="small">${esc(a.created_at)}</div></div>`).join('');
+}
+
+async function act(id, action){ await api('/api/proposal/'+id+'/'+action, 'POST'); toast('Propuesta actualizada'); load(); }
+async function decide(id, decision){ await api('/api/authorization/'+id+'/'+decision, 'POST'); toast('Autorización ' + (decision==='approve'?'aprobada':'rechazada')); load(); }
+function copyText(id){ const p=(window._props||[]).find(x=>x.id===id); if(p) navigator.clipboard.writeText(p.text).then(()=>toast('Propuesta copiada')); }
+async function viewDeliverable(name){ const r = await api('/api/deliverable/'+encodeURIComponent(name)); if(r.content){ alert(r.content.slice(0,4000)); } else toast('No se pudo abrir'); }
+
+$('runBtn').onclick = async () => { $('runBtn').disabled=true; $('runBtn').textContent='⏳ Trabajando…'; const r = await api('/api/run','POST'); $('runBtn').disabled=false; $('runBtn').textContent='▶ Ejecutar ciclo'; toast(r.ok ? 'Ciclo completado ('+r.steps+' pasos)' : ('Error: '+r.error)); load(); };
+$('refreshBtn').onclick = load;
+$('diagnoseBtn').onclick = async () => { const d = await api('/api/llm/diagnose'); alert(JSON.stringify(d,null,2)); };
+$('aiConnectBtn').onclick = async () => { const k=$('aiKey').value.trim(); if(!k){toast('Pegá la clave primero');return;} await api('/api/llm/connect','POST',{api_key:k}); $('aiKey').value=''; toast('Clave guardada en config.local.json'); load(); };
+$('addEarningBtn').onclick = async () => { const amount_usd=parseFloat($('amt').value||0); if(amount_usd<=0){toast('Monto inválido');return;} await api('/api/earning','POST',{amount_usd, platform:$('plat').value, description:$('desc').value||'Cobro registrado', verified:$('verified').checked}); $('amt').value=''; $('desc').value=''; toast('Ingreso registrado'); load(); };
+window.copyLink = link => {
+  if (!window.isSecureContext || !navigator.clipboard) { prompt('Enlace privado:', link); return; }
+  navigator.clipboard.writeText(window.location.origin + link).then(() => toast('Enlace privado copiado'));
+};
+$('hunterBtn').onclick = async () => { $('hunterBtn').disabled=true; $('hunterBtn').textContent='Buscando…'; const r = await api('/api/hunter/run','POST'); $('hunterBtn').disabled=false; $('hunterBtn').textContent='Buscar'; toast(r.ok ? ('HUNTER: '+(r.leads_found||0)+' negocios sin web, '+(r.inserted||0)+' nuevos') : ('Error: '+(r.error||r.detail||''))); load(); };
+$('stopBtn').onclick = async () => { if(confirm('¿Activar PARADA DE EMERGENCIA? WORKER dejará de ejecutar acciones.')){ await api('/api/emergency/stop','POST'); toast('Parada de emergencia activada'); load(); } };
+$('releaseBtn').onclick = async () => { await api('/api/emergency/release','POST'); toast('Emergencia liberada'); load(); };
+
+// ---- ACTIVAR OPERACIÓN COMERCIAL
+async function loadActivate(){
+  try{
+    const d = await api('/api/activate');
+    const pill = $('activatePill');
+    const blockers = (d.blockers||[]);
+    $('activateBlockers').textContent = blockers.length ? ('⛔ Bloqueos:\n· ' + blockers.join('\n· ')) : '';
+    $('activateNotes').textContent = (d.warnings||[]).length ? ('⚠️ ' + d.warnings.join('\n⚠️ ')) : '';
+    pill.textContent = d.ready ? 'LISTO PARA ACTIVAR' : 'BLOQUEADO ('+blockers.length+')';
+    pill.style.borderColor = d.ready ? '#22c55e' : '#ef4444';
+    const btn = $('activateBtn');
+    btn.disabled = !d.ready;
+    btn.style.opacity = d.ready ? '1' : '.55';
+    btn.title = d.ready ? 'Ejecutar el circuito comercial bajo políticas' : 'Resolver primero los bloqueos indicados';
+    $('activateResult').textContent = (d.notes||[]).join('\n');
+  }catch(e){ $('activatePill').textContent = 'error'; }
+}
+$('activateCheckBtn').addEventListener('click', loadActivate);
+$('activateBtn').addEventListener('click', async () => {
+  if(!confirm('ACTIVAR OPERACIÓN COMERCIAL: WORKER ejecutará el circuito ahora (buscar → evaluar → proponer → sondear cobros → seguimientos) bajo el modo actual y las políticas autorizadas. ¿Continuar?')) return;
+  const btn = $('activateBtn'); btn.disabled = true; btn.textContent = '⏳ Operando…';
+  const r = await api('/api/activate','POST');
+  btn.disabled = false; btn.textContent = '⚡ ACTIVAR OPERACIÓN COMERCIAL';
+  if(r.ok){
+    $('activateResult').textContent = '✅ Circuito ejecutado: ' + r.steps + ' pasos. ' + ((r.notes||[]).slice(-1)[0]||'');
+    toast('Operación comercial ejecutada (' + r.steps + ' pasos)');
+  } else {
+    $('activateResult').textContent = '⛔ ' + ((r.blockers||[r.error||'no activado']).join('\n'));
+    toast('No se activó — ver bloqueos');
+  }
+  load(); loadActivate();
+});
+
+load();
+loadActivate();
+setInterval(loadActivate, 15000);
+// ---- Modo operativo
+async function setMode(m){
+  try{
+    const r = await fetch('/api/mode', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})});
+    const d = await r.json();
+    if(!r.ok) throw new Error(d.error||'error');
+    toast('Modo → ' + d.mode);
+    load();
+  }catch(e){ toast('Error cambiando modo: ' + e.message); }
+}
+$('modeSupervised').addEventListener('click', () => setMode('supervised'));
+$('modeAutonomous').addEventListener('click', () => {
+  if(!confirm('Modo AUTÓNOMO: WORKER ejecutará acciones comerciales permitidas (postular sin costo, emails dentro del cupo, producción y entrega de pedidos contratados). Los contratos sobre el límite, gastos y precios bajo el piso siguen requiriendo tu aprobación. ¿Continuar?')) return;
+  setMode('autonomous');
+});
+$('modePaused').addEventListener('click', () => setMode('paused'));
+function renderMode(s){
+  const om = s.operation_mode || {};
+  const pill = $('modePill');
+  pill.textContent = 'modo: ' + (om.mode || 'supervised');
+  pill.style.borderColor = om.mode === 'autonomous' ? '#f59e0b' : (om.mode === 'paused' ? '#ef4444' : '#22c55e');
+}
+
+setInterval(load, 15000);
+</script>
+</body>
+</html>
